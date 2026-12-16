@@ -1,4 +1,4 @@
-const CACHE_NAME = 'still-v3';
+const CACHE_NAME = 'still-v6';
 
 const APP_ASSETS = [
   './',
@@ -10,6 +10,7 @@ const APP_ASSETS = [
   './assets/og-card.svg',
   './src/app.js',
   './src/audio.js',
+  './src/breath.js',
   './src/history.js',
   './src/icons.js',
   './src/mix.js',
@@ -32,22 +33,21 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
+// Network-first with offline cache fallback so UI updates appear immediately
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
 
   event.respondWith(
-    caches.match(event.request).then((cached) => {
-      if (cached) return cached;
-      return fetch(event.request)
-        .then((response) => {
-          if (!response || response.status !== 200 || response.type !== 'basic') {
-            return response;
-          }
+    fetch(event.request)
+      .then((response) => {
+        if (response && response.status === 200 && response.type === 'basic') {
           const copy = response.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
-          return response;
-        })
-        .catch(() => caches.match('./index.html'));
-    })
+        }
+        return response;
+      })
+      .catch(() =>
+        caches.match(event.request).then((cached) => cached || caches.match('./index.html'))
+      )
   );
 });

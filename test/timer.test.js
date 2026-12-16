@@ -4,6 +4,9 @@ import {
   PRESETS,
   MIN_MINUTES,
   MAX_MINUTES,
+  normalizeDurations,
+  getCircadianTheme,
+  isNightHours,
   formatTime,
   formatMinutesLabel,
   getDateKey,
@@ -105,4 +108,24 @@ test('resetTimer and getNextPresetId behave predictably', () => {
   assert.equal(getNextPresetId('focus'), 'break');
   assert.equal(getNextPresetId('deep'), 'break');
   assert.equal(getNextPresetId('break'), 'focus');
+});
+
+test('normalizeDurations and custom preset durations clamp safely', () => {
+  const custom = normalizeDurations({ focus: 45, deep: 90, break: 200 });
+  assert.deepEqual(custom, { focus: 45, deep: 90, break: MAX_MINUTES });
+
+  let state = createTimerState('focus', custom);
+  assert.equal(state.durationMs, 45 * 60 * 1000);
+
+  state = selectPreset(state, 'deep', custom);
+  assert.equal(state.durationMs, 90 * 60 * 1000);
+});
+
+test('getCircadianTheme and isNightHours follow time of day cleanly', () => {
+  assert.equal(getCircadianTheme(new Date(2026, 11, 16, 10, 0)), 'stone');
+  assert.equal(getCircadianTheme(new Date(2026, 11, 16, 17, 30)), 'evergreen');
+  assert.equal(getCircadianTheme(new Date(2026, 11, 16, 22, 0)), 'twilight');
+  assert.equal(getCircadianTheme(new Date(2026, 11, 16, 3, 0)), 'twilight');
+  assert.equal(isNightHours(new Date(2026, 11, 16, 12, 0)), false);
+  assert.equal(isNightHours(new Date(2026, 11, 16, 23, 0)), true);
 });

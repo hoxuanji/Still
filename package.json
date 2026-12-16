@@ -20,7 +20,7 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
-    "check": "node --check server.js sw.js src/app.js src/audio.js src/history.js src/icons.js src/mix.js src/timer.js",
+    "check": "node --check server.js sw.js src/app.js src/audio.js src/breath.js src/history.js src/icons.js src/mix.js src/timer.js",
     "test": "node --test"
   }
 }

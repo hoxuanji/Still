@@ -90,7 +90,7 @@ export function createStaticServer(rootDir = __dirname) {
         ...SECURITY_HEADERS,
         'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
         'Content-Length': String(stat.size),
-        'Cache-Control': 'no-cache',
+        'Cache-Control': 'no-store',
       };
 
       res.writeHead(200, headers);

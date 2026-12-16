@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="nocturne">
+<html lang="en" data-theme="twilight">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -8,7 +8,7 @@
       name="description"
       content="A minimal, offline-first focus timer and audiophile procedural Web Audio soundscape studio. Zero dependencies, zero tracking."
     />
-    <meta name="theme-color" content="#0b0d12" id="meta-theme-color" />
+    <meta name="theme-color" content="#171622" id="meta-theme-color" />
     <meta property="og:title" content="Still — Quiet Focus Desk" />
     <meta
       property="og:description"
@@ -73,10 +73,31 @@
               class="quiet-btn theme-btn"
               id="theme-toggle"
               aria-label="Cycle color theme"
-              title="Theme: Nocturne · Alabaster · Aurora (T)"
+              title="Theme: Twilight · Evergreen · Stone (T)"
             >
               <span class="theme-swatch" aria-hidden="true"></span>
-              <span id="theme-label">Nocturne</span>
+              <span id="theme-label">Twilight</span>
+            </button>
+
+            <button
+              type="button"
+              class="icon-btn quiet-icon-btn notes-btn"
+              id="notes-btn"
+              aria-label="Open distraction-free scratchpad"
+              title="Scratchpad (N)"
+            >
+              <svg
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.5"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M5 4.5h10a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 15 15.5H5A1.5 1.5 0 0 1 3.5 14V6A1.5 1.5 0 0 1 5 4.5Z" />
+                <path d="M6.8 8.2h6.4M6.8 11.4h4.2" />
+              </svg>
             </button>
 
             <button
@@ -113,6 +134,9 @@
           </button>
           <button type="button" class="preset-btn" data-preset="break" role="tab" aria-selected="false">
             Break
+          </button>
+          <button type="button" class="preset-btn" data-preset="breathe" role="tab" aria-selected="false">
+            Breathe
           </button>
         </div>
 
@@ -155,6 +179,9 @@
             <span id="toggle-label">Start</span>
           </button>
           <button type="button" class="secondary-btn is-idle" id="reset-btn">Reset</button>
+          <button type="button" class="secondary-btn is-hidden" id="breath-pattern-btn" title="Switch breathing rhythm">
+            4–4–4–4
+          </button>
           <button type="button" class="secondary-btn is-hidden" id="next-cycle-btn">Start break</button>
         </div>
 
@@ -287,6 +314,7 @@
         <div class="foot-shortcuts">
           <span><kbd>Space</kbd> start</span>
           <span><kbd>E</kbd> audio</span>
+          <span><kbd>N</kbd> notes</span>
           <span><kbd>Z</kbd> zen</span>
           <span><kbd>?</kbd> keys</span>
         </div>
@@ -342,6 +370,13 @@
             <input type="range" id="ctrl-width" class="channel-slider" min="0" max="150" value="110" />
           </label>
         </div>
+        <label class="inline-switch-row">
+          <div>
+            <span class="inline-switch-label">Organic Drift</span>
+            <span class="micro-note"> · gently breathes active soundscapes</span>
+          </div>
+          <input type="checkbox" class="switch-input" id="ctrl-drift" />
+        </label>
       </div>
 
       <div class="studio-section">
@@ -370,11 +405,50 @@
           </div>
           <input type="range" id="ctrl-binaural-level" class="channel-slider" min="0" max="100" value="25" />
         </label>
+        <div class="studio-section-head pulse-row">
+          <div>
+            <span class="inline-switch-label">Focus Pulse</span>
+            <span class="micro-note"> · works on speakers</span>
+          </div>
+          <div class="seg-control" id="pulse-picker" role="group" aria-label="Speaker rhythmic focus pulse"></div>
+        </div>
       </div>
 
       <div class="modal-foot">
         <button type="button" class="ghost-btn" id="reset-studio-btn">Reset tuning</button>
         <button type="button" class="ghost-btn" data-close-dialog="studio-dialog">Done</button>
+      </div>
+    </dialog>
+
+    <!-- Hidden Distraction-Free Scratchpad Modal -->
+    <dialog class="modal notes-modal" id="notes-dialog" aria-labelledby="notes-title">
+      <div class="modal-head">
+        <div>
+          <h2 class="modal-title" id="notes-title">Scratchpad</h2>
+          <p class="modal-sub" id="notes-count">0 words · saved locally</p>
+        </div>
+        <button type="button" class="icon-btn quiet-icon-btn" data-close-dialog="notes-dialog" aria-label="Close">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+            <path d="M5 5l10 10M15 5L5 15" />
+          </svg>
+        </button>
+      </div>
+
+      <label class="sr-only" for="notes-textarea">Focus scratchpad</label>
+      <textarea
+        id="notes-textarea"
+        class="notes-textarea"
+        rows="9"
+        placeholder="Park a stray thought and return to focus…"
+        spellcheck="true"
+      ></textarea>
+
+      <div class="modal-foot">
+        <div class="modal-foot-group">
+          <button type="button" class="ghost-btn" id="copy-notes-btn">Copy</button>
+          <button type="button" class="ghost-btn" id="export-notes-btn">Export .md</button>
+        </div>
+        <button type="button" class="ghost-btn danger-btn" id="clear-notes-btn">Clear</button>
       </div>
     </dialog>
 
@@ -437,6 +511,43 @@
 
         <label class="pref-row pref-toggle-row">
           <div>
+            <div class="pref-label">Session fade-out</div>
+            <div class="pref-desc">Gentle 15s audio fade before finish</div>
+          </div>
+          <input type="checkbox" class="switch-input" id="pref-fade-out" />
+        </label>
+
+        <label class="pref-row pref-toggle-row">
+          <div>
+            <div class="pref-label">Circadian theme</div>
+            <div class="pref-desc">Stone → Evergreen → Twilight by hour</div>
+          </div>
+          <input type="checkbox" class="switch-input" id="pref-auto-theme" />
+        </label>
+
+        <div class="pref-row pref-durations-row">
+          <div>
+            <div class="pref-label">Preset minutes</div>
+            <div class="pref-desc">Default Focus / Deep / Break</div>
+          </div>
+          <div class="dur-inputs">
+            <label class="dur-field">
+              <span>Focus</span>
+              <input type="number" id="dur-focus" class="dur-input" min="1" max="120" value="25" />
+            </label>
+            <label class="dur-field">
+              <span>Deep</span>
+              <input type="number" id="dur-deep" class="dur-input" min="1" max="120" value="50" />
+            </label>
+            <label class="dur-field">
+              <span>Break</span>
+              <input type="number" id="dur-break" class="dur-input" min="1" max="120" value="5" />
+            </label>
+          </div>
+        </div>
+
+        <label class="pref-row pref-toggle-row">
+          <div>
             <div class="pref-label">Auto-advance</div>
             <div class="pref-desc">Flow from Focus to Break</div>
           </div>
@@ -459,6 +570,8 @@
           <div class="shortcut-item"><kbd>R</kbd><span>Reset</span></div>
           <div class="shortcut-item"><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd><span>Focus / Deep / Break</span></div>
           <div class="shortcut-item"><kbd>E</kbd><span>Audio Lab</span></div>
+          <div class="shortcut-item"><kbd>N</kbd><span>Scratchpad</span></div>
+          <div class="shortcut-item"><kbd>B</kbd><span>Breathe dial</span></div>
           <div class="shortcut-item"><kbd>M</kbd><span>Mute</span></div>
           <div class="shortcut-item"><kbd>Z</kbd><span>Zen mode</span></div>
           <div class="shortcut-item"><kbd>T</kbd><span>Theme</span></div>

@@ -1,4 +1,15 @@
-import { BINAURAL_MODES, CHANNEL_IDS, DEFAULT_STUDIO, normalizeStudio } from './mix.js';
+import { BINAURAL_MODES, CHANNEL_IDS, DEFAULT_STUDIO, PULSE_MODES, normalizeStudio } from './mix.js';
+
+const DRIFT_CONFIG = {
+  rain: { periodSec: 53, phase: 0.2 },
+  thunder: { periodSec: 71, phase: 1.4 },
+  wind: { periodSec: 47, phase: 2.5 },
+  waves: { periodSec: 67, phase: 0.9 },
+  brown: { periodSec: 83, phase: 3.7 },
+  hearth: { periodSec: 41, phase: 4.8 },
+  drone: { periodSec: 61, phase: 1.9 },
+  chimes: { periodSec: 79, phase: 5.4 },
+};
 
 function applySeamlessCrossfade(samples, fadeSamples) {
   const n = samples.length;
@@ -161,6 +172,8 @@ export class SoundscapeEngine {
     this.muted = false;
 
     // Mastering nodes
+    this.sessionFadeGain = null;
+    this.sessionFadeLevel = 1;
     this.reverbSend = null;
     this.reverbReturn = null;
     this.sideGainPos = null;
@@ -168,6 +181,11 @@ export class SoundscapeEngine {
     this.eqLow = null;
     this.eqMid = null;
     this.eqHigh = null;
+    this.pulseGain = null;
+    this.pulseLfo = null;
+    this.pulseDepth = null;
+    this.droneFilter = null;
+    this.nightWarmth = false;
 
     // Psychoacoustic Noise Masking nodes
     this.maskGain = null;
@@ -187,6 +205,8 @@ export class SoundscapeEngine {
     // Schedulers
     this.chimeTimer = null;
     this.thunderTimer = null;
+    this.driftTimer = null;
+    this.driftStartMs = Date.now();
     this.thunderSwellGain = null;
     this.thunderPanner = null;
     this.freqData = null;
@@ -225,11 +245,15 @@ export class SoundscapeEngine {
     const masterGain = ctx.createGain();
     masterGain.gain.value = this.muted ? 0 : this.masterVolume;
 
+    const sessionFadeGain = ctx.createGain();
+    sessionFadeGain.gain.value = this.sessionFadeLevel;
+    sessionFadeGain.connect(masterGain);
+
     masterGain.connect(limiter);
     limiter.connect(analyser);
     analyser.connect(ctx.destination);
 
-    // 3-Band Mastering EQ
+    // 3-Band Mastering EQ -> Speaker Focus Pulse -> Session Fade -> Master
     const eqLow = ctx.createBiquadFilter();
     eqLow.type = 'lowshelf';
     eqLow.frequency.value = 120;
@@ -243,9 +267,24 @@ export class SoundscapeEngine {
     eqHigh.type = 'highshelf';
     eqHigh.frequency.value = 5200;
 
+    const pulseGain = ctx.createGain();
+    pulseGain.gain.value = 1;
+
+    const pulseLfo = ctx.createOscillator();
+    pulseLfo.type = 'sine';
+    pulseLfo.frequency.value = 10;
+
+    const pulseDepth = ctx.createGain();
+    pulseDepth.gain.value = 0;
+
+    pulseLfo.connect(pulseDepth);
+    pulseDepth.connect(pulseGain.gain);
+    pulseLfo.start();
+
     eqLow.connect(eqMid);
     eqMid.connect(eqHigh);
-    eqHigh.connect(masterGain);
+    eqHigh.connect(pulseGain);
+    pulseGain.connect(sessionFadeGain);
 
     // Mid-Side (M/S) Stereo Width Matrix -> EQ
     const widthInput = ctx.createGain();
@@ -309,6 +348,7 @@ export class SoundscapeEngine {
 
     this.ctx = ctx;
     this.masterGain = masterGain;
+    this.sessionFadeGain = sessionFadeGain;
     this.analyser = analyser;
     this.reverbSend = reverbSend;
     this.reverbReturn = reverbReturn;
@@ -317,6 +357,9 @@ export class SoundscapeEngine {
     this.eqLow = eqLow;
     this.eqMid = eqMid;
     this.eqHigh = eqHigh;
+    this.pulseGain = pulseGain;
+    this.pulseLfo = pulseLfo;
+    this.pulseDepth = pulseDepth;
 
     // Seamless prime-length stereo noise pools
     const pink11 = createSeamlessStereoBuffer(ctx, 11, generatePinkRaw);
@@ -331,7 +374,7 @@ export class SoundscapeEngine {
     this.#initDrone(ctx, dryBus, reverbSend);
     this.#initChimes(ctx, dryBus, reverbSend);
     this.#initNoiseMask(ctx, eqLow, pink11, brown13);
-    this.#initBinaural(ctx, masterGain);
+    this.#initBinaural(ctx, sessionFadeGain);
 
     for (const id of CHANNEL_IDS) {
       this.#applyChannelGain(id, this.levels[id] || 0, 0.04);
@@ -340,6 +383,7 @@ export class SoundscapeEngine {
 
     this.#scheduleThunderLoop();
     this.#scheduleChimeLoop();
+    this.#syncDriftLoop();
 
     return ctx;
   }
@@ -762,7 +806,8 @@ export class SoundscapeEngine {
   #initDrone(ctx, dryBus, reverbSend) {
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.value = 410;
+    filter.frequency.value = this.nightWarmth ? 310 : 410;
+    this.droneFilter = filter;
 
     const gain = ctx.createGain();
     gain.gain.value = 0;
@@ -953,11 +998,42 @@ export class SoundscapeEngine {
     }, delayMs);
   }
 
+  #getDriftMultiplier(id) {
+    if (!this.studio.drift) return 1;
+    const cfg = DRIFT_CONFIG[id];
+    if (!cfg) return 1;
+    const elapsedSec = (Date.now() - this.driftStartMs) / 1000;
+    const wave = Math.sin((elapsedSec / cfg.periodSec) * Math.PI * 2 + cfg.phase);
+    return 1 + wave * 0.18;
+  }
+
+  #syncDriftLoop() {
+    if (this.driftTimer) {
+      clearInterval(this.driftTimer);
+      this.driftTimer = null;
+    }
+    if (!this.studio.drift) {
+      for (const id of CHANNEL_IDS) {
+        this.#applyChannelGain(id, this.levels[id] || 0, 0.45);
+      }
+      return;
+    }
+    this.driftTimer = setInterval(() => {
+      if (!this.ctx || this.ctx.state !== 'running' || this.muted) return;
+      for (const id of CHANNEL_IDS) {
+        if ((this.levels[id] || 0) > 0) {
+          this.#applyChannelGain(id, this.levels[id], 0.9);
+        }
+      }
+    }, 400);
+  }
+
   #applyChannelGain(id, normalizedLevel, rampSeconds = 0.14) {
     const ch = this.channels[id];
     if (!ch || !this.ctx) return;
     const now = this.ctx.currentTime;
-    const target = Math.pow(Math.max(0, Math.min(1, normalizedLevel)), 1.45) * ch.maxGain;
+    const driftMult = this.#getDriftMultiplier(id);
+    const target = Math.pow(Math.max(0, Math.min(1, normalizedLevel)), 1.45) * ch.maxGain * driftMult;
     ch.gain.gain.cancelScheduledValues(now);
     ch.gain.gain.setTargetAtTime(target, now, rampSeconds / 3);
   }
@@ -1008,6 +1084,58 @@ export class SoundscapeEngine {
     const binauralTarget =
       bMode.hz === 0 ? 0 : Math.pow(s.binauralLevel / 100, 1.5) * 0.095;
     this.binauralGain.gain.setTargetAtTime(binauralTarget, now, ramp);
+
+    // Speaker-friendly rhythmic Focus Pulse (subtle AM entrainment)
+    const pMode = PULSE_MODES.find((m) => m.id === s.pulseMode) || PULSE_MODES[0];
+    if (pMode.hz > 0) {
+      this.pulseLfo.frequency.setTargetAtTime(pMode.hz, now, 0.05);
+      this.pulseGain.gain.setTargetAtTime(0.935, now, ramp);
+      this.pulseDepth.gain.setTargetAtTime(0.065, now, ramp);
+    } else {
+      this.pulseGain.gain.setTargetAtTime(1, now, ramp);
+      this.pulseDepth.gain.setTargetAtTime(0, now, ramp);
+    }
+
+    this.#syncDriftLoop();
+  }
+
+  setSessionFade(level, rampSeconds = 0.6) {
+    this.sessionFadeLevel = Math.max(0, Math.min(1, Number(level)));
+    if (!this.ctx || !this.sessionFadeGain) return;
+    const now = this.ctx.currentTime;
+    this.sessionFadeGain.gain.cancelScheduledValues(now);
+    this.sessionFadeGain.gain.setTargetAtTime(this.sessionFadeLevel, now, Math.max(0.03, rampSeconds / 3));
+  }
+
+  setCircadianNight(isNight) {
+    this.nightWarmth = Boolean(isNight);
+    if (!this.ctx || !this.droneFilter) return;
+    const now = this.ctx.currentTime;
+    this.droneFilter.frequency.setTargetAtTime(this.nightWarmth ? 310 : 410, now, 0.8);
+  }
+
+  playBreathCue(phaseKey) {
+    if (this.muted || (phaseKey !== 'inhale' && phaseKey !== 'exhale')) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    const startHz = phaseKey === 'inhale' ? 246.94 : 329.63;
+    const endHz = phaseKey === 'inhale' ? 329.63 : 220.0;
+    osc.frequency.setValueAtTime(startHz, now);
+    osc.frequency.exponentialRampToValueAtTime(endHz, now + 0.9);
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(0.055, now + 0.14);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 1.05);
+
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 1.1);
   }
 
   async enableAdaptiveMask() {

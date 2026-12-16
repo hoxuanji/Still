@@ -39,6 +39,7 @@ export const EQ_PRESETS = [
   { id: 'warm', label: 'Warm', eqLow: 3.5, eqMid: -1, eqHigh: -2.5 },
   { id: 'air', label: 'Air', eqLow: -1, eqMid: 0.5, eqHigh: 3.5 },
   { id: 'studio', label: 'Studio', eqLow: 1.5, eqMid: -2, eqHigh: 2 },
+  { id: 'night', label: 'Night', eqLow: 3, eqMid: -1.5, eqHigh: -4.5 },
 ];
 
 export const MASK_MODES = [
@@ -56,16 +57,24 @@ export const BINAURAL_MODES = [
   { id: 'gamma', label: '40 Hz', hz: 40 },
 ];
 
+export const PULSE_MODES = [
+  { id: 'off', label: 'Off', hz: 0 },
+  { id: 'alpha', label: '10 Hz', hz: 10 },
+  { id: 'beta', label: '14 Hz', hz: 14 },
+];
+
 export const DEFAULT_STUDIO = {
   eqLow: 0,
   eqMid: 0,
   eqHigh: 0,
   space: 28,
   width: 110,
+  drift: false,
   maskMode: 'off',
   maskLevel: 35,
   binauralMode: 'off',
   binauralLevel: 25,
+  pulseMode: 'off',
 };
 
 function clamp(val, min, max, fallback) {
@@ -78,6 +87,7 @@ export function normalizeStudio(raw = {}) {
   const src = raw && typeof raw === 'object' ? raw : {};
   const maskIds = new Set(MASK_MODES.map((m) => m.id));
   const binauralIds = new Set(BINAURAL_MODES.map((m) => m.id));
+  const pulseIds = new Set(PULSE_MODES.map((m) => m.id));
 
   return {
     eqLow: Math.round(clamp(src.eqLow, -8, 8, DEFAULT_STUDIO.eqLow) * 2) / 2,
@@ -85,10 +95,12 @@ export function normalizeStudio(raw = {}) {
     eqHigh: Math.round(clamp(src.eqHigh, -10, 6, DEFAULT_STUDIO.eqHigh) * 2) / 2,
     space: Math.round(clamp(src.space, 0, 100, DEFAULT_STUDIO.space)),
     width: Math.round(clamp(src.width, 0, 150, DEFAULT_STUDIO.width)),
+    drift: Boolean(src.drift),
     maskMode: maskIds.has(src.maskMode) ? src.maskMode : DEFAULT_STUDIO.maskMode,
     maskLevel: Math.round(clamp(src.maskLevel, 0, 100, DEFAULT_STUDIO.maskLevel)),
     binauralMode: binauralIds.has(src.binauralMode) ? src.binauralMode : DEFAULT_STUDIO.binauralMode,
     binauralLevel: Math.round(clamp(src.binauralLevel, 0, 100, DEFAULT_STUDIO.binauralLevel)),
+    pulseMode: pulseIds.has(src.pulseMode) ? src.pulseMode : DEFAULT_STUDIO.pulseMode,
   };
 }
 
@@ -100,8 +112,10 @@ export function isStudioModified(studio) {
     s.eqHigh !== DEFAULT_STUDIO.eqHigh ||
     s.space !== DEFAULT_STUDIO.space ||
     s.width !== DEFAULT_STUDIO.width ||
+    s.drift !== DEFAULT_STUDIO.drift ||
     s.maskMode !== 'off' ||
-    s.binauralMode !== 'off'
+    s.binauralMode !== 'off' ||
+    s.pulseMode !== 'off'
   );
 }
 

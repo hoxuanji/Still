@@ -4,8 +4,46 @@ export const PRESETS = {
   break: { id: 'break', label: 'Break', minutes: 5, countsTowardTally: false },
 };
 
+export const DEFAULT_DURATIONS = {
+  focus: PRESETS.focus.minutes,
+  deep: PRESETS.deep.minutes,
+  break: PRESETS.break.minutes,
+};
+
 export const MIN_MINUTES = 1;
 export const MAX_MINUTES = 120;
+
+export function normalizeDurations(raw = {}) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const clampMins = (val, fallback) => {
+    const num = Number(val);
+    if (!Number.isFinite(num)) return fallback;
+    return Math.min(MAX_MINUTES, Math.max(MIN_MINUTES, Math.round(num)));
+  };
+  return {
+    focus: clampMins(src.focus, DEFAULT_DURATIONS.focus),
+    deep: clampMins(src.deep, DEFAULT_DURATIONS.deep),
+    break: clampMins(src.break, DEFAULT_DURATIONS.break),
+  };
+}
+
+export function getPresetMinutes(presetId, durations = DEFAULT_DURATIONS) {
+  const preset = PRESETS[presetId] || PRESETS.focus;
+  const normalized = normalizeDurations(durations);
+  return normalized[preset.id] || preset.minutes;
+}
+
+export function getCircadianTheme(date = new Date()) {
+  const hour = date.getHours();
+  if (hour >= 7 && hour < 16) return 'stone';
+  if (hour >= 16 && hour < 20) return 'evergreen';
+  return 'twilight';
+}
+
+export function isNightHours(date = new Date()) {
+  const hour = date.getHours();
+  return hour >= 20 || hour < 7;
+}
 
 export function formatTime(totalSeconds) {
   const clamped = Math.max(0, Math.ceil(totalSeconds));
@@ -29,9 +67,9 @@ export function getDateKey(date = new Date()) {
   return `${year}-${month}-${day}`;
 }
 
-export function createTimerState(presetId = 'focus') {
+export function createTimerState(presetId = 'focus', durations = DEFAULT_DURATIONS) {
   const preset = PRESETS[presetId] || PRESETS.focus;
-  const durationMs = preset.minutes * 60 * 1000;
+  const durationMs = getPresetMinutes(preset.id, durations) * 60 * 1000;
   return {
     presetId: preset.id,
     durationMs,
@@ -42,9 +80,9 @@ export function createTimerState(presetId = 'focus') {
   };
 }
 
-export function selectPreset(state, presetId) {
+export function selectPreset(state, presetId, durations = DEFAULT_DURATIONS) {
   const preset = PRESETS[presetId] || PRESETS.focus;
-  const durationMs = preset.minutes * 60 * 1000;
+  const durationMs = getPresetMinutes(preset.id, durations) * 60 * 1000;
   return {
     ...state,
     presetId: preset.id,

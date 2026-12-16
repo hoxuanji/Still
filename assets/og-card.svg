@@ -1,68 +1,68 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630">
   <defs>
     <linearGradient id="canvasBg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#0b0d13" />
-      <stop offset="55%" stop-color="#111624" />
-      <stop offset="100%" stop-color="#16131d" />
+      <stop offset="0%" stop-color="#171622" />
+      <stop offset="52%" stop-color="#201e30" />
+      <stop offset="100%" stop-color="#191826" />
     </linearGradient>
-    <radialGradient id="amberGlow" cx="76%" cy="50%" r="44%">
-      <stop offset="0%" stop-color="#f2b47c" stop-opacity="0.18" />
-      <stop offset="100%" stop-color="#0b0d13" stop-opacity="0" />
+    <radialGradient id="roseGlow" cx="76%" cy="50%" r="45%">
+      <stop offset="0%" stop-color="#eb9e8e" stop-opacity="0.14" />
+      <stop offset="100%" stop-color="#171622" stop-opacity="0" />
     </radialGradient>
     <radialGradient id="indigoGlow" cx="22%" cy="84%" r="48%">
-      <stop offset="0%" stop-color="#5e7ad4" stop-opacity="0.18" />
-      <stop offset="100%" stop-color="#0b0d13" stop-opacity="0" />
+      <stop offset="0%" stop-color="#8086d4" stop-opacity="0.14" />
+      <stop offset="100%" stop-color="#171622" stop-opacity="0" />
     </radialGradient>
     <linearGradient id="accentGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#f2b47c" />
-      <stop offset="100%" stop-color="#dd6f5c" />
+      <stop offset="0%" stop-color="#eb9e8e" />
+      <stop offset="100%" stop-color="#cf6c78" />
     </linearGradient>
   </defs>
 
   <rect width="1200" height="630" fill="url(#canvasBg)" />
-  <rect width="1200" height="630" fill="url(#amberGlow)" />
+  <rect width="1200" height="630" fill="url(#roseGlow)" />
   <rect width="1200" height="630" fill="url(#indigoGlow)" />
-  <rect x="44" y="44" width="1112" height="542" rx="28" fill="#161a26" fill-opacity="0.72" stroke="#f0ece4" stroke-opacity="0.1" stroke-width="1.5" />
+  <rect x="44" y="44" width="1112" height="542" rx="28" fill="#262338" fill-opacity="0.86" stroke="#ece8f4" stroke-opacity="0.12" stroke-width="1.5" />
 
   <!-- Geometric arc emblem + Editorial Serif Wordmark -->
   <g transform="translate(108, 102)">
-    <circle cx="16" cy="16" r="13" fill="none" stroke="#f0ece4" stroke-opacity="0.2" stroke-width="2.2" />
-    <path d="M 16 3 A 13 13 0 1 1 5.2 23.2" fill="none" stroke="url(#accentGrad)" stroke-width="2.8" stroke-linecap="round" />
-    <circle cx="16" cy="16" r="2.8" fill="#f0ece4" />
-    <text x="44" y="26" font-family="'New York', 'Iowan Old Style', Georgia, serif" font-size="34" font-weight="500" fill="#f0ece4" letter-spacing="-0.6">Still</text>
+    <circle cx="16" cy="16" r="13" fill="none" stroke="#ece8f4" stroke-opacity="0.22" stroke-width="2.2" />
+    <path d="M 16 3 A 13 13 0 1 1 5.2 23.2" fill="none" stroke="url(#accentGrad)" stroke-width="2.6" stroke-linecap="round" />
+    <circle cx="16" cy="16" r="2.7" fill="#ece8f4" />
+    <text x="44" y="26" font-family="'New York', 'Iowan Old Style', Georgia, serif" font-size="34" font-weight="500" fill="#ece8f4" letter-spacing="-0.6">Still</text>
   </g>
 
   <!-- Headline -->
-  <text x="108" y="268" font-family="'New York', 'Iowan Old Style', Georgia, serif" font-size="60" font-weight="500" fill="#f0ece4" letter-spacing="-1.6">Quiet focus desk.</text>
-  <text x="108" y="330" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="25" fill="#989cae">Audiophile Web Audio soundscapes, mastering EQ &amp; minimal dial.</text>
-  <text x="108" y="370" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="21" fill="#6b7085">Convolution Space · Stereo Width · Noise Mask · 100% Offline PWA</text>
+  <text x="108" y="268" font-family="'New York', 'Iowan Old Style', Georgia, serif" font-size="60" font-weight="500" fill="#ece8f4" letter-spacing="-1.6">Quiet focus desk.</text>
+  <text x="108" y="330" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="25" fill="#a59fba">Audiophile Web Audio soundscapes, mastering EQ &amp; minimal dial.</text>
+  <text x="108" y="370" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="21" fill="#77718f">Convolution Space · Stereo Width · Noise Mask · 100% Offline PWA</text>
 
   <!-- Minimal pills -->
-  <g transform="translate(108, 434)" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="15" fill="#f0ece4">
-    <rect x="0" y="0" width="88" height="36" rx="18" fill="#202536" stroke="#f0ece4" stroke-opacity="0.12" />
+  <g transform="translate(108, 434)" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="15" fill="#ece8f4">
+    <rect x="0" y="0" width="88" height="36" rx="18" fill="#312e48" stroke="#ece8f4" stroke-opacity="0.14" />
     <text x="44" y="23" text-anchor="middle">Rain</text>
 
-    <rect x="100" y="0" width="96" height="36" rx="18" fill="#202536" stroke="#f0ece4" stroke-opacity="0.12" />
+    <rect x="100" y="0" width="96" height="36" rx="18" fill="#312e48" stroke="#ece8f4" stroke-opacity="0.14" />
     <text x="148" y="23" text-anchor="middle">Waves</text>
 
-    <rect x="208" y="0" width="110" height="36" rx="18" fill="#202536" stroke="#f0ece4" stroke-opacity="0.12" />
+    <rect x="208" y="0" width="110" height="36" rx="18" fill="#312e48" stroke="#ece8f4" stroke-opacity="0.14" />
     <text x="263" y="23" text-anchor="middle">3-Band EQ</text>
 
-    <rect x="330" y="0" width="118" height="36" rx="18" fill="#202536" stroke="#f0ece4" stroke-opacity="0.12" />
+    <rect x="330" y="0" width="118" height="36" rx="18" fill="#312e48" stroke="#ece8f4" stroke-opacity="0.14" />
     <text x="389" y="23" text-anchor="middle">Noise Mask</text>
 
-    <rect x="460" y="0" width="112" height="36" rx="18" fill="#202536" stroke="#f0ece4" stroke-opacity="0.12" />
+    <rect x="460" y="0" width="112" height="36" rx="18" fill="#312e48" stroke="#ece8f4" stroke-opacity="0.14" />
     <text x="516" y="23" text-anchor="middle">Binaural</text>
   </g>
 
-  <!-- Luxury gradient dial -->
+  <!-- Sculpted twilight timepiece dial -->
   <g transform="translate(925, 315)">
-    <circle cx="0" cy="0" r="166" fill="#141824" stroke="#f0ece4" stroke-opacity="0.1" stroke-width="1.5" />
-    <circle cx="0" cy="0" r="142" fill="none" stroke="#f0ece4" stroke-opacity="0.09" stroke-width="6.5" />
-    <path d="M 0 -142 A 142 142 0 1 1 -123 71" fill="none" stroke="url(#accentGrad)" stroke-width="8.5" stroke-linecap="round" />
-    <circle cx="-123" cy="71" r="16" fill="#f2b47c" fill-opacity="0.22" />
-    <circle cx="-123" cy="71" r="7.5" fill="#f2b47c" />
-    <text x="0" y="14" text-anchor="middle" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="60" font-weight="500" fill="#f0ece4" letter-spacing="-2.5">25:00</text>
-    <text x="0" y="54" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="14" font-weight="600" fill="#989cae" letter-spacing="3">ENDS 13:35</text>
+    <circle cx="0" cy="0" r="166" fill="#2c2942" stroke="#ece8f4" stroke-opacity="0.12" stroke-width="1.5" />
+    <circle cx="0" cy="0" r="142" fill="none" stroke="#ece8f4" stroke-opacity="0.1" stroke-width="6.5" />
+    <path d="M 0 -142 A 142 142 0 1 1 -123 71" fill="none" stroke="url(#accentGrad)" stroke-width="7.5" stroke-linecap="round" />
+    <circle cx="-123" cy="71" r="15" fill="#eb9e8e" fill-opacity="0.18" />
+    <circle cx="-123" cy="71" r="7" fill="#eb9e8e" />
+    <text x="0" y="14" text-anchor="middle" font-family="ui-monospace, SF Mono, Menlo, monospace" font-size="60" font-weight="500" fill="#ece8f4" letter-spacing="-2.5">25:00</text>
+    <text x="0" y="54" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="14" font-weight="600" fill="#a59fba" letter-spacing="3">ENDS 13:35</text>
   </g>
 </svg>

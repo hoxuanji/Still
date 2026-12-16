@@ -1,5 +1,9 @@
 import {
   PRESETS,
+  DEFAULT_DURATIONS,
+  normalizeDurations,
+  getCircadianTheme,
+  isNightHours,
   formatTime,
   formatMinutesLabel,
   createTimerState,
@@ -12,6 +16,7 @@ import {
   getRemainingSeconds,
   getProgressRatio,
 } from './timer.js';
+import { BREATH_PATTERNS, getBreathFrame } from './breath.js';
 import {
   sanitizeSessions,
   addSession,
@@ -25,6 +30,7 @@ import {
   EQ_PRESETS,
   MASK_MODES,
   BINAURAL_MODES,
+  PULSE_MODES,
   DEFAULT_STUDIO,
   normalizeStudio,
   isStudioModified,
@@ -42,6 +48,7 @@ import { SoundscapeEngine } from './audio.js';
 const STORAGE_KEYS = {
   theme: 'still.theme',
   intention: 'still.intention',
+  notes: 'still.notes',
   sessions: 'still.sessions',
   mix: 'still.mix',
   studio: 'still.studio',
@@ -51,20 +58,27 @@ const STORAGE_KEYS = {
 };
 
 const THEMES = [
-  { id: 'nocturne', label: 'Nocturne', metaColor: '#0b0d12' },
-  { id: 'alabaster', label: 'Alabaster', metaColor: '#f6f2ea' },
-  { id: 'aurora', label: 'Aurora', metaColor: '#081214' },
+  { id: 'twilight', label: 'Twilight', metaColor: '#171622' },
+  { id: 'evergreen', label: 'Evergreen', metaColor: '#101b19' },
+  { id: 'stone', label: 'Stone', metaColor: '#c6bdb0' },
 ];
 
 const LEGACY_THEME_MAP = {
-  ink: 'nocturne',
-  paper: 'alabaster',
-  moss: 'aurora',
+  dusk: 'twilight',
+  nocturne: 'twilight',
+  ink: 'twilight',
+  sage: 'evergreen',
+  aurora: 'evergreen',
+  moss: 'evergreen',
+  linen: 'stone',
+  alabaster: 'stone',
+  paper: 'stone',
 };
 
 const RADIUS = 103;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 const CENTER = 130;
+const FADE_WINDOW_MS = 15000;
 
 const els = {
   metaThemeColor: document.getElementById('meta-theme-color'),
@@ -80,6 +94,7 @@ const els = {
   toggleIcon: document.getElementById('toggle-icon'),
   toggleLabel: document.getElementById('toggle-label'),
   resetBtn: document.getElementById('reset-btn'),
+  breathPatternBtn: document.getElementById('breath-pattern-btn'),
   nextCycleBtn: document.getElementById('next-cycle-btn'),
   minusMin: document.getElementById('minus-min'),
   plusMin: document.getElementById('plus-min'),
@@ -92,6 +107,7 @@ const els = {
   zenToggle: document.getElementById('zen-toggle'),
   themeToggle: document.getElementById('theme-toggle'),
   themeLabel: document.getElementById('theme-label'),
+  notesBtn: document.getElementById('notes-btn'),
   settingsBtn: document.getElementById('settings-btn'),
   activeBadge: document.getElementById('active-badge'),
   resumeAudioBtn: document.getElementById('resume-audio-btn'),
@@ -115,6 +131,7 @@ const els = {
   valSpace: document.getElementById('val-space'),
   ctrlWidth: document.getElementById('ctrl-width'),
   valWidth: document.getElementById('val-width'),
+  ctrlDrift: document.getElementById('ctrl-drift'),
   maskPicker: document.getElementById('mask-picker'),
   maskNote: document.getElementById('mask-note'),
   ctrlMaskLevel: document.getElementById('ctrl-mask-level'),
@@ -122,7 +139,14 @@ const els = {
   binauralPicker: document.getElementById('binaural-picker'),
   ctrlBinauralLevel: document.getElementById('ctrl-binaural-level'),
   valBinauralLevel: document.getElementById('val-binaural-level'),
+  pulsePicker: document.getElementById('pulse-picker'),
   resetStudioBtn: document.getElementById('reset-studio-btn'),
+  notesDialog: document.getElementById('notes-dialog'),
+  notesCount: document.getElementById('notes-count'),
+  notesTextarea: document.getElementById('notes-textarea'),
+  copyNotesBtn: document.getElementById('copy-notes-btn'),
+  exportNotesBtn: document.getElementById('export-notes-btn'),
+  clearNotesBtn: document.getElementById('clear-notes-btn'),
   historyDialog: document.getElementById('history-dialog'),
   historySummary: document.getElementById('history-summary'),
   rhythmChart: document.getElementById('rhythm-chart'),
@@ -132,18 +156,16 @@ const els = {
   settingsDialog: document.getElementById('settings-dialog'),
   chimePicker: document.getElementById('chime-picker'),
   testChimeBtn: document.getElementById('test-chime-btn'),
+  prefFadeOut: document.getElementById('pref-fade-out'),
+  prefAutoTheme: document.getElementById('pref-auto-theme'),
+  durFocus: document.getElementById('dur-focus'),
+  durDeep: document.getElementById('dur-deep'),
+  durBreak: document.getElementById('dur-break'),
   prefAutoCycle: document.getElementById('pref-auto-cycle'),
   prefNotifications: document.getElementById('pref-notifications'),
   notifDesc: document.getElementById('notif-desc'),
   toast: document.getElementById('toast'),
 };
-
-const audio = new SoundscapeEngine();
-let timer = createTimerState('focus');
-let tickerId = null;
-let toastTimer = null;
-let spectrumRafId = null;
-let zenMode = false;
 
 function readStorage(key, fallback) {
   try {
@@ -162,12 +184,31 @@ function writeStorage(key, value) {
   }
 }
 
+const storedPrefs = readStorage(STORAGE_KEYS.prefs, {});
 let prefs = {
   chime: 'bowl',
+  fadeOut: true,
+  autoTheme: false,
   autoCycle: false,
   notifications: false,
-  ...readStorage(STORAGE_KEYS.prefs, {}),
+  ...storedPrefs,
+  durations: normalizeDurations(storedPrefs?.durations || DEFAULT_DURATIONS),
 };
+
+const audio = new SoundscapeEngine();
+let timer = createTimerState('focus', prefs.durations);
+let deskMode = 'timer'; // 'timer' | 'breathe'
+let breathPatternId = 'box';
+let breathRunning = false;
+let breathStartedAt = 0;
+let breathPausedElapsed = 0;
+let breathLastPhaseKey = null;
+let breathRafId = null;
+
+let tickerId = null;
+let toastTimer = null;
+let spectrumRafId = null;
+let zenMode = false;
 
 let sessions = sanitizeSessions(readStorage(STORAGE_KEYS.sessions, []));
 let customScenes = sanitizeCustomScenes(readStorage(STORAGE_KEYS.customScenes, []));
@@ -218,7 +259,7 @@ function buildDialTicks() {
   els.dialTicks.appendChild(frag);
 }
 
-function applyTheme(themeId) {
+function applyTheme(themeId, { persist = true } = {}) {
   const mapped = LEGACY_THEME_MAP[themeId] || themeId;
   const theme = THEMES.find((t) => t.id === mapped) || THEMES[0];
   document.documentElement.setAttribute('data-theme', theme.id);
@@ -226,23 +267,40 @@ function applyTheme(themeId) {
   if (els.metaThemeColor) {
     els.metaThemeColor.setAttribute('content', theme.metaColor);
   }
-  writeStorage(STORAGE_KEYS.theme, theme.id);
+  if (persist) {
+    writeStorage(STORAGE_KEYS.theme, theme.id);
+  }
+}
+
+function syncCircadian() {
+  const now = new Date();
+  audio.setCircadianNight(prefs.autoTheme && isNightHours(now));
+  if (prefs.autoTheme) {
+    applyTheme(getCircadianTheme(now), { persist: false });
+  }
 }
 
 function cycleTheme() {
-  const current = document.documentElement.getAttribute('data-theme') || 'nocturne';
+  if (prefs.autoTheme) {
+    prefs.autoTheme = false;
+    savePrefs();
+    syncPrefsUI();
+    audio.setCircadianNight(false);
+  }
+  const current = document.documentElement.getAttribute('data-theme') || 'twilight';
   const idx = THEMES.findIndex((t) => t.id === current);
   const next = THEMES[(idx + 1) % THEMES.length];
   applyTheme(next.id);
 }
 
 function initTheme() {
-  const saved = readStorage(STORAGE_KEYS.theme, null);
-  if (saved) {
-    applyTheme(saved);
-    return;
+  if (prefs.autoTheme) {
+    syncCircadian();
+  } else {
+    const saved = readStorage(STORAGE_KEYS.theme, null);
+    applyTheme(saved || 'twilight');
   }
-  applyTheme('nocturne');
+  setInterval(syncCircadian, 10 * 60 * 1000);
 }
 
 function setZenMode(enabled) {
@@ -252,6 +310,130 @@ function setZenMode(enabled) {
   els.zenToggle.classList.toggle('is-active', zenMode);
 }
 
+function setDialArc(progress, running) {
+  const clamped = Math.min(1, Math.max(0, progress));
+  const offset = CIRCUMFERENCE * (1 - clamped);
+  els.dialProgress.style.strokeDasharray = `${CIRCUMFERENCE}`;
+  els.dialProgress.style.strokeDashoffset = `${offset}`;
+  els.dialProgress.classList.toggle('is-zero', clamped <= 0.0005);
+
+  const angle = clamped * Math.PI * 2;
+  const bx = (CENTER + Math.cos(angle) * RADIUS).toFixed(2);
+  const by = (CENTER + Math.sin(angle) * RADIUS).toFixed(2);
+  els.dialBead.setAttribute('cx', bx);
+  els.dialBead.setAttribute('cy', by);
+  els.dialBeadHalo.setAttribute('cx', bx);
+  els.dialBeadHalo.setAttribute('cy', by);
+
+  els.dialWrap.classList.toggle('is-running', running);
+  els.brandMark.classList.toggle('is-pulsing', running);
+  document.documentElement.setAttribute('data-running', String(running));
+}
+
+/* Dial-Native Breathing Mode */
+function stopBreathLoop() {
+  if (breathRafId !== null) {
+    cancelAnimationFrame(breathRafId);
+    breathRafId = null;
+  }
+}
+
+function renderBreathFrame(frame = null) {
+  const pattern = BREATH_PATTERNS[breathPatternId] || BREATH_PATTERNS.box;
+  els.breathPatternBtn.textContent = pattern.label;
+  els.breathPatternBtn.classList.remove('is-hidden');
+  els.resetBtn.classList.add('is-hidden');
+  els.nextCycleBtn.classList.add('is-hidden');
+  els.minusMin.disabled = true;
+  els.plusMin.disabled = true;
+
+  els.presetButtons.forEach((btn) => {
+    const active = btn.dataset.preset === 'breathe';
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-selected', String(active));
+  });
+
+  if (breathRunning && frame) {
+    els.dialWrap.style.setProperty('--breath-scale', frame.scale.toFixed(4));
+    els.timeDisplay.textContent = frame.phaseLabel;
+    els.statusTag.textContent = `${frame.secondsLeft}s`;
+    setDialArc(frame.phaseProgress, true);
+    els.toggleIcon.innerHTML = ACTION_ICONS.pause;
+    els.toggleLabel.textContent = 'Pause';
+    document.title = `${frame.phaseLabel} · Still`;
+  } else {
+    els.dialWrap.style.setProperty('--breath-scale', '1');
+    els.timeDisplay.textContent = pattern.name;
+    els.statusTag.textContent = pattern.label;
+    setDialArc(0, false);
+    els.toggleIcon.innerHTML = ACTION_ICONS.play;
+    els.toggleLabel.textContent = 'Start';
+    document.title = 'Breathe · Still';
+  }
+}
+
+function runBreathLoop() {
+  stopBreathLoop();
+  const step = () => {
+    if (deskMode !== 'breathe' || !breathRunning) {
+      stopBreathLoop();
+      return;
+    }
+    const elapsed = performance.now() - breathStartedAt;
+    const frame = getBreathFrame(elapsed, breathPatternId);
+    if (frame.phaseKey !== breathLastPhaseKey) {
+      breathLastPhaseKey = frame.phaseKey;
+      audio.playBreathCue(frame.phaseKey);
+    }
+    renderBreathFrame(frame);
+    breathRafId = requestAnimationFrame(step);
+  };
+  breathRafId = requestAnimationFrame(step);
+}
+
+function enterBreatheMode() {
+  stopLoop();
+  if (timer.running) {
+    timer = toggleRunning(timer, Date.now());
+  }
+  audio.setSessionFade(1, 0.4);
+  deskMode = 'breathe';
+  breathRunning = false;
+  breathPausedElapsed = 0;
+  breathLastPhaseKey = null;
+  document.documentElement.setAttribute('data-mode', 'breathe');
+  renderBreathFrame(null);
+}
+
+function exitBreatheMode() {
+  stopBreathLoop();
+  breathRunning = false;
+  breathPausedElapsed = 0;
+  breathLastPhaseKey = null;
+  deskMode = 'timer';
+  document.documentElement.setAttribute('data-mode', 'timer');
+  els.dialWrap.style.setProperty('--breath-scale', '1');
+  els.breathPatternBtn.classList.add('is-hidden');
+  els.resetBtn.classList.remove('is-hidden');
+}
+
+function toggleBreathRunning() {
+  unlockAudioIfNeeded();
+  audio.setSessionFade(1, 0.4);
+  if (breathRunning) {
+    breathPausedElapsed = performance.now() - breathStartedAt;
+    breathRunning = false;
+    stopBreathLoop();
+    renderBreathFrame(null);
+  } else {
+    breathRunning = true;
+    breathStartedAt = performance.now() - breathPausedElapsed;
+    breathLastPhaseKey = null;
+    runBreathLoop();
+  }
+}
+
+/* Session Tally & Focus Rhythm */
 function renderTally() {
   const stats = getTodayStats(sessions);
   const maxDots = 4;
@@ -333,27 +515,20 @@ function renderHistoryDialog() {
 }
 
 function renderTimer() {
+  if (deskMode === 'breathe') {
+    renderBreathFrame(null);
+    return;
+  }
+
+  els.breathPatternBtn.classList.add('is-hidden');
+  els.resetBtn.classList.remove('is-hidden');
+
   const secs = getRemainingSeconds(timer);
   const formatted = formatTime(secs);
   els.timeDisplay.textContent = formatted;
 
   const progress = getProgressRatio(timer);
-  const offset = CIRCUMFERENCE * (1 - progress);
-  els.dialProgress.style.strokeDasharray = `${CIRCUMFERENCE}`;
-  els.dialProgress.style.strokeDashoffset = `${offset}`;
-  els.dialProgress.classList.toggle('is-zero', progress <= 0.0005);
-
-  const angle = progress * Math.PI * 2;
-  const bx = (CENTER + Math.cos(angle) * RADIUS).toFixed(2);
-  const by = (CENTER + Math.sin(angle) * RADIUS).toFixed(2);
-  els.dialBead.setAttribute('cx', bx);
-  els.dialBead.setAttribute('cy', by);
-  els.dialBeadHalo.setAttribute('cx', bx);
-  els.dialBeadHalo.setAttribute('cy', by);
-
-  els.dialWrap.classList.toggle('is-running', timer.running);
-  els.brandMark.classList.toggle('is-pulsing', timer.running);
-  document.documentElement.setAttribute('data-running', String(timer.running));
+  setDialArc(progress, timer.running);
 
   const isPausedMidway = !timer.running && !timer.completedCycle && timer.remainingMs < timer.durationMs;
   const isUntouched = !timer.running && !timer.completedCycle && timer.remainingMs === timer.durationMs;
@@ -426,6 +601,9 @@ function stopLoop() {
 
 function handleCompletion(completedState) {
   stopLoop();
+  if (prefs.fadeOut) {
+    audio.setSessionFade(0.06, 0.55);
+  }
   audio.playCompletionSound(prefs.chime);
 
   const preset = PRESETS[completedState.presetId] || PRESETS.focus;
@@ -447,8 +625,11 @@ function handleCompletion(completedState) {
 
   if (prefs.autoCycle) {
     const nextId = getNextPresetId(completedState.presetId);
-    timer = selectPreset(completedState, nextId);
+    timer = selectPreset(completedState, nextId, prefs.durations);
     timer = toggleRunning(timer, Date.now());
+    setTimeout(() => {
+      if (timer.running) audio.setSessionFade(1, 1.4);
+    }, 2200);
     startLoop();
   }
 }
@@ -456,6 +637,16 @@ function handleCompletion(completedState) {
 function syncLoop() {
   const { state, finished } = syncTimer(timer, Date.now());
   timer = state;
+
+  if (!finished && timer.running) {
+    if (prefs.fadeOut && timer.remainingMs <= FADE_WINDOW_MS && timer.durationMs > FADE_WINDOW_MS) {
+      const fadeRatio = Math.max(0.08, timer.remainingMs / FADE_WINDOW_MS);
+      audio.setSessionFade(fadeRatio, 0.45);
+    } else if (audio.sessionFadeLevel < 0.99) {
+      audio.setSessionFade(1, 0.5);
+    }
+  }
+
   if (finished) {
     handleCompletion(state);
   }
@@ -468,25 +659,41 @@ function startLoop() {
 }
 
 function handleToggle() {
+  if (deskMode === 'breathe') {
+    toggleBreathRunning();
+    return;
+  }
   unlockAudioIfNeeded();
   timer = toggleRunning(timer, Date.now());
   if (timer.running) {
+    audio.setSessionFade(1, 0.55);
     startLoop();
   } else {
     stopLoop();
+    audio.setSessionFade(1, 0.35);
   }
   renderTimer();
 }
 
 function handleReset() {
+  if (deskMode === 'breathe') return;
   stopLoop();
   timer = resetTimer(timer);
+  audio.setSessionFade(1, 0.4);
   renderTimer();
 }
 
 function handlePresetSelect(presetId) {
+  if (presetId === 'breathe') {
+    enterBreatheMode();
+    return;
+  }
+  if (deskMode === 'breathe') {
+    exitBreatheMode();
+  }
   stopLoop();
-  timer = selectPreset(timer, presetId);
+  audio.setSessionFade(1, 0.4);
+  timer = selectPreset(timer, presetId, prefs.durations);
   renderTimer();
 }
 
@@ -518,6 +725,7 @@ function renderScenes() {
     btn.textContent = scene.label;
 
     btn.addEventListener('click', () => {
+      audio.setSessionFade(1, 0.45);
       applyMix(scene.mix, { startAudio: true });
       showToast(scene.label);
     });
@@ -698,7 +906,10 @@ function initMixer() {
 
     slider.addEventListener('input', () => {
       const next = Number(slider.value);
-      if (next > 0) rememberedLevels[ch.id] = next;
+      if (next > 0) {
+        rememberedLevels[ch.id] = next;
+        audio.setSessionFade(1, 0.35);
+      }
       audio.setLevel(ch.id, next / 100, { triggerImmediateChime: true });
       syncChannelUI(ch.id, next);
       saveMix();
@@ -708,6 +919,7 @@ function initMixer() {
     toggle.addEventListener('click', () => {
       const current = Number(slider.value);
       const next = current > 0 ? 0 : rememberedLevels[ch.id] || ch.defaultPct;
+      if (next > 0) audio.setSessionFade(1, 0.35);
       audio.setLevel(ch.id, next / 100, { triggerImmediateChime: true });
       syncChannelUI(ch.id, next);
       saveMix();
@@ -733,7 +945,7 @@ function toggleMute() {
   updateMixerChrome();
 }
 
-/* Audiophile Audio Lab (EQ, Space, Width, Noise Mask, Binaural, Spectrum) */
+/* Audiophile Audio Lab (EQ, Space, Width, Drift, Noise Mask, Binaural, Pulse, Spectrum) */
 function saveStudio() {
   writeStorage(STORAGE_KEYS.studio, audio.studio);
 }
@@ -759,6 +971,8 @@ function syncStudioUI() {
   els.valWidth.textContent = `${s.width}%`;
   setRangeFillByMinMax(els.ctrlWidth, s.width);
 
+  els.ctrlDrift.checked = Boolean(s.drift);
+
   els.ctrlMaskLevel.value = String(s.maskLevel);
   els.valMaskLevel.textContent = `${s.maskLevel}%`;
   setRangeFillByMinMax(els.ctrlMaskLevel, s.maskLevel);
@@ -782,6 +996,10 @@ function syncStudioUI() {
     btn.classList.toggle('is-active', btn.dataset.binaural === s.binauralMode);
   });
 
+  els.pulsePicker.querySelectorAll('.seg-btn').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.dataset.pulse === s.pulseMode);
+  });
+
   if (s.maskMode === 'adaptive') {
     els.maskNote.textContent = 'Adaptive mic active · local RMS only, never recorded';
   } else if (s.maskMode === 'office') {
@@ -797,7 +1015,6 @@ function syncStudioUI() {
 
 function initStudio() {
   const saved = normalizeStudio(readStorage(STORAGE_KEYS.studio, DEFAULT_STUDIO));
-  // Never auto-enable microphone on page load; restore adaptive cleanly as office until re-opted
   if (saved.maskMode === 'adaptive') {
     saved.maskMode = 'office';
   }
@@ -856,6 +1073,20 @@ function initStudio() {
     els.binauralPicker.appendChild(btn);
   });
 
+  PULSE_MODES.forEach((mode) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'seg-btn';
+    btn.dataset.pulse = mode.id;
+    btn.textContent = mode.label;
+    btn.addEventListener('click', () => {
+      audio.setStudio({ pulseMode: mode.id });
+      saveStudio();
+      syncStudioUI();
+    });
+    els.pulsePicker.appendChild(btn);
+  });
+
   const bindStudioRange = (el, key, startAudio = false) => {
     el.addEventListener('input', () => {
       audio.setStudio({ [key]: Number(el.value) }, { startAudio });
@@ -871,6 +1102,12 @@ function initStudio() {
   bindStudioRange(els.ctrlWidth, 'width');
   bindStudioRange(els.ctrlMaskLevel, 'maskLevel', true);
   bindStudioRange(els.ctrlBinauralLevel, 'binauralLevel', true);
+
+  els.ctrlDrift.addEventListener('change', () => {
+    audio.setStudio({ drift: els.ctrlDrift.checked });
+    saveStudio();
+    syncStudioUI();
+  });
 
   els.resetStudioBtn.addEventListener('click', () => {
     audio.setStudio(DEFAULT_STUDIO);
@@ -912,8 +1149,8 @@ function startSpectrum() {
     }
 
     const styles = getComputedStyle(document.documentElement);
-    const accentA = styles.getPropertyValue('--accent-a').trim() || '#f2b47c';
-    const accentB = styles.getPropertyValue('--accent-b').trim() || '#dd6f5c';
+    const accentA = styles.getPropertyValue('--accent-a').trim() || '#eb9e8e';
+    const accentB = styles.getPropertyValue('--accent-b').trim() || '#cf6c78';
     const track = styles.getPropertyValue('--track').trim() || 'rgba(255,255,255,0.1)';
 
     const grad = ctx2d.createLinearGradient(0, 0, w, 0);
@@ -955,6 +1192,69 @@ function openStudioDialog() {
   startSpectrum();
 }
 
+/* Hidden Scratchpad (N) */
+function updateNotesMeta() {
+  const text = els.notesTextarea.value.trim();
+  const words = text ? text.split(/\s+/).length : 0;
+  els.notesCount.textContent = `${words} ${words === 1 ? 'word' : 'words'} · saved locally`;
+  els.notesBtn.classList.toggle('has-notes', text.length > 0);
+}
+
+function initNotes() {
+  els.notesTextarea.value = readStorage(STORAGE_KEYS.notes, '');
+  updateNotesMeta();
+
+  els.notesTextarea.addEventListener('input', () => {
+    writeStorage(STORAGE_KEYS.notes, els.notesTextarea.value);
+    updateNotesMeta();
+  });
+
+  els.copyNotesBtn.addEventListener('click', async () => {
+    const text = els.notesTextarea.value.trim();
+    if (!text) {
+      showToast('Scratchpad is empty');
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast('Copied scratchpad');
+    } catch {
+      showToast('Could not access clipboard');
+    }
+  });
+
+  els.exportNotesBtn.addEventListener('click', () => {
+    const text = els.notesTextarea.value.trim();
+    if (!text) {
+      showToast('Scratchpad is empty');
+      return;
+    }
+    const blob = new Blob([`${text}\n`], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'still-scratchpad.md';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast('Exported still-scratchpad.md');
+  });
+
+  els.clearNotesBtn.addEventListener('click', () => {
+    els.notesTextarea.value = '';
+    writeStorage(STORAGE_KEYS.notes, '');
+    updateNotesMeta();
+    showToast('Scratchpad cleared');
+  });
+}
+
+function openNotesDialog() {
+  updateNotesMeta();
+  els.notesDialog.showModal();
+  els.notesTextarea.focus();
+}
+
 async function copyShareMixLink() {
   const hash = encodeMixHash(getCurrentMixPct());
   if (!hash) {
@@ -984,8 +1284,14 @@ function syncPrefsUI() {
   els.chimePicker.querySelectorAll('.seg-btn').forEach((btn) => {
     btn.classList.toggle('is-active', btn.dataset.chime === prefs.chime);
   });
+  els.prefFadeOut.checked = Boolean(prefs.fadeOut);
+  els.prefAutoTheme.checked = Boolean(prefs.autoTheme);
   els.prefAutoCycle.checked = Boolean(prefs.autoCycle);
   els.prefNotifications.checked = Boolean(prefs.notifications);
+
+  els.durFocus.value = String(prefs.durations.focus);
+  els.durDeep.value = String(prefs.durations.deep);
+  els.durBreak.value = String(prefs.durations.break);
 
   if (typeof Notification === 'undefined') {
     els.prefNotifications.disabled = true;
@@ -999,6 +1305,21 @@ function syncPrefsUI() {
 
 function savePrefs() {
   writeStorage(STORAGE_KEYS.prefs, prefs);
+}
+
+function handleDurationChange() {
+  prefs.durations = normalizeDurations({
+    focus: els.durFocus.value,
+    deep: els.durDeep.value,
+    break: els.durBreak.value,
+  });
+  savePrefs();
+  syncPrefsUI();
+
+  if (deskMode === 'timer' && !timer.running && !timer.completedCycle && timer.remainingMs === timer.durationMs) {
+    timer = selectPreset(timer, timer.presetId, prefs.durations);
+    renderTimer();
+  }
 }
 
 function exportCsvDownload() {
@@ -1030,6 +1351,18 @@ function bindDialogBackdropClose(dialogEl) {
 function bindEvents() {
   els.toggleBtn.addEventListener('click', handleToggle);
   els.resetBtn.addEventListener('click', handleReset);
+  els.breathPatternBtn.addEventListener('click', () => {
+    breathPatternId = breathPatternId === 'box' ? 'calm' : 'box';
+    breathPausedElapsed = 0;
+    breathLastPhaseKey = null;
+    if (breathRunning) {
+      breathStartedAt = performance.now();
+    } else {
+      renderBreathFrame(null);
+    }
+    showToast(`Breathing: ${BREATH_PATTERNS[breathPatternId].label}`);
+  });
+
   els.nextCycleBtn.addEventListener('click', () => {
     const nextId = getNextPresetId(timer.presetId);
     handlePresetSelect(nextId);
@@ -1037,10 +1370,12 @@ function bindEvents() {
   });
 
   els.minusMin.addEventListener('click', () => {
+    if (deskMode !== 'timer') return;
     timer = adjustMinutes(timer, -1);
     renderTimer();
   });
   els.plusMin.addEventListener('click', () => {
+    if (deskMode !== 'timer') return;
     timer = adjustMinutes(timer, 1);
     renderTimer();
   });
@@ -1066,6 +1401,7 @@ function bindEvents() {
   els.zenToggle.addEventListener('click', () => setZenMode(!zenMode));
   els.studioBtn.addEventListener('click', openStudioDialog);
   els.studioDialog.addEventListener('close', stopSpectrum);
+  els.notesBtn.addEventListener('click', openNotesDialog);
 
   els.tallyBtn.addEventListener('click', () => {
     renderHistoryDialog();
@@ -1084,6 +1420,7 @@ function bindEvents() {
   });
 
   bindDialogBackdropClose(els.studioDialog);
+  bindDialogBackdropClose(els.notesDialog);
   bindDialogBackdropClose(els.historyDialog);
   bindDialogBackdropClose(els.settingsDialog);
 
@@ -1112,6 +1449,27 @@ function bindEvents() {
     audio.playCompletionSound(prefs.chime === 'off' ? 'bowl' : prefs.chime);
   });
 
+  els.prefFadeOut.addEventListener('change', () => {
+    prefs.fadeOut = els.prefFadeOut.checked;
+    if (!prefs.fadeOut) audio.setSessionFade(1, 0.4);
+    savePrefs();
+  });
+
+  els.prefAutoTheme.addEventListener('change', () => {
+    prefs.autoTheme = els.prefAutoTheme.checked;
+    savePrefs();
+    if (prefs.autoTheme) {
+      syncCircadian();
+      showToast('Circadian theme active');
+    } else {
+      audio.setCircadianNight(false);
+    }
+  });
+
+  els.durFocus.addEventListener('change', handleDurationChange);
+  els.durDeep.addEventListener('change', handleDurationChange);
+  els.durBreak.addEventListener('change', handleDurationChange);
+
   els.prefAutoCycle.addEventListener('change', () => {
     prefs.autoCycle = els.prefAutoCycle.checked;
     savePrefs();
@@ -1138,6 +1496,7 @@ function bindEvents() {
 
   els.masterVolume.addEventListener('input', () => {
     const pct = Number(els.masterVolume.value);
+    audio.setSessionFade(1, 0.35);
     audio.setMasterVolume(pct / 100);
     setSliderFill(els.masterVolume, pct);
     writeStorage(STORAGE_KEYS.masterVolume, pct);
@@ -1160,6 +1519,7 @@ function bindEvents() {
   });
 
   els.resumeAudioBtn.addEventListener('click', () => {
+    audio.setSessionFade(1, 0.4);
     audio.ensureContext();
     setTimeout(updateMixerChrome, 60);
     showToast('Soundscape resumed');
@@ -1183,12 +1543,21 @@ function bindEvents() {
     const tag = event.target?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA') {
       if (event.key === 'Escape') {
-        event.target.blur();
+        if (els.notesDialog.open) {
+          els.notesDialog.close();
+        } else {
+          event.target.blur();
+        }
       }
       return;
     }
 
-    if (els.studioDialog.open || els.historyDialog.open || els.settingsDialog.open) {
+    if (
+      els.studioDialog.open ||
+      els.notesDialog.open ||
+      els.historyDialog.open ||
+      els.settingsDialog.open
+    ) {
       return;
     }
 
@@ -1201,6 +1570,15 @@ function bindEvents() {
       toggleMute();
     } else if (event.key === 'e' || event.key === 'E') {
       openStudioDialog();
+    } else if (event.key === 'n' || event.key === 'N') {
+      event.preventDefault();
+      openNotesDialog();
+    } else if (event.key === 'b' || event.key === 'B') {
+      if (deskMode === 'breathe') {
+        handlePresetSelect(timer.presetId);
+      } else {
+        enterBreatheMode();
+      }
     } else if (event.key === 't' || event.key === 'T') {
       cycleTheme();
     } else if (event.key === 'z' || event.key === 'Z') {
@@ -1222,7 +1600,10 @@ function bindEvents() {
 
 function registerServiceWorker() {
   if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
+    navigator.serviceWorker
+      .register('./sw.js')
+      .then((reg) => reg.update().catch(() => {}))
+      .catch(() => {});
   }
 }
 
@@ -1230,6 +1611,7 @@ buildDialTicks();
 initTheme();
 initStudio();
 initMixer();
+initNotes();
 renderTally();
 renderTimer();
 syncPrefsUI();

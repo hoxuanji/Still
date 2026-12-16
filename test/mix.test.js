@@ -7,6 +7,7 @@ import {
   EQ_PRESETS,
   MASK_MODES,
   BINAURAL_MODES,
+  PULSE_MODES,
   DEFAULT_STUDIO,
   normalizeStudio,
   isStudioModified,
@@ -45,9 +46,10 @@ test('normalizeMix clamps levels and tracks active count', () => {
   assert.equal(hasActiveAudio(createEmptyMix()), false);
 });
 
-test('normalizeStudio clamps EQ, space, width, masking, and binaural modes safely', () => {
+test('normalizeStudio clamps EQ, space, width, drift, masking, binaural, and pulse modes safely', () => {
   assert.equal(isStudioModified(DEFAULT_STUDIO), false);
-  assert.ok(EQ_PRESETS.length >= 4 && MASK_MODES.length === 4 && BINAURAL_MODES.length === 5);
+  assert.ok(EQ_PRESETS.some((p) => p.id === 'night'));
+  assert.ok(MASK_MODES.length === 4 && BINAURAL_MODES.length === 5 && PULSE_MODES.length === 3);
 
   const normalized = normalizeStudio({
     eqLow: 99,
@@ -55,10 +57,12 @@ test('normalizeStudio clamps EQ, space, width, masking, and binaural modes safel
     eqHigh: 2.3,
     space: 150,
     width: -20,
+    drift: true,
     maskMode: 'invalid',
     maskLevel: 120,
     binauralMode: 'alpha',
     binauralLevel: 40,
+    pulseMode: 'beta',
   });
 
   assert.equal(normalized.eqLow, 8);
@@ -66,10 +70,12 @@ test('normalizeStudio clamps EQ, space, width, masking, and binaural modes safel
   assert.equal(normalized.eqHigh, 2.5);
   assert.equal(normalized.space, 100);
   assert.equal(normalized.width, 0);
+  assert.equal(normalized.drift, true);
   assert.equal(normalized.maskMode, 'off');
   assert.equal(normalized.maskLevel, 100);
   assert.equal(normalized.binauralMode, 'alpha');
   assert.equal(normalized.binauralLevel, 40);
+  assert.equal(normalized.pulseMode, 'beta');
   assert.equal(isStudioModified(normalized), true);
   assert.equal(hasActiveAudio(createEmptyMix(), normalized), true);
 });
