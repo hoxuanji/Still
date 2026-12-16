@@ -1,0 +1,46 @@
+name: Idea or New Soundscape
+description: Pitch a new feature, procedural Web Audio soundscape, theme, or UX improvement
+title: "[Idea] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for sharing an idea for **Still**! We love thoughtful enhancements that preserve our core principles: **zero runtime dependencies**, **zero external audio files**, and **clutter-free minimalism**.
+
+  - type: dropdown
+    id: category
+    attributes:
+      label: Category
+      options:
+        - New procedural soundscape (Web Audio)
+        - Audio DSP / Mastering control
+        - Focus timer or UX improvement
+        - Color theme / Visual polish
+        - Accessibility / Keyboard shortcut
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: What is your idea?
+      description: Describe the experience you want and why it helps deep focus or listening comfort.
+      placeholder: e.g., A procedural "Vinyl Crackle" or "Night Crickets" channel synthesized via Web Audio...
+    validations:
+      required: true
+
+  - type: textarea
+    id: minimal-fit
+    attributes:
+      label: How does it stay minimal & offline-first?
+      description: Optional — share thoughts on where it lives in the UI without cluttering the main desk.
+      placeholder: e.g., Lives cleanly inside the Audio Lab modal or as a single channel card.
+
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Contribution interest
+      options:
+        - label: I'd be interested in opening a Pull Request for this idea

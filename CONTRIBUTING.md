@@ -1,6 +1,6 @@
 # Contributing to Still
 
-Thank you for your interest in contributing to **Still**!
+Thank you for your interest in contributing to **Still**! All community participation follows our [Code of Conduct](./CODE_OF_CONDUCT.md). For security or privacy issues, please see [SECURITY.md](./SECURITY.md).
 
 ## Design philosophy
 
@@ -22,15 +22,16 @@ npm test      # Runs the Node test suite
 
 | File | Responsibility |
 | --- | --- |
-| `index.html` / `styles.css` | Semantic markup, accessible `<dialog>` modals, Paper/Ink/Moss themes, Zen mode |
-| `src/timer.js` | Pure drift-free timestamp timer logic and formatting |
+| `index.html` / `styles.css` | Semantic markup, accessible `<dialog>` modals, Twilight/Evergreen/Stone themes, Zen mode |
+| `src/timer.js` | Pure drift-free timestamp timer logic, custom durations, and circadian helpers |
+| `src/breath.js` | Pure dial-native breathing pacer engine (`4–4–4–4` Box & `4–7–8` Calm) |
 | `src/history.js` | Pure session log, 7-day rhythm aggregation, and CSV export |
-| `src/mix.js` | Soundscape channel definitions, curated scenes, and `#mix=` URL hash codec |
-| `src/audio.js` | Live Web Audio procedural synthesis engine with soft limiter |
+| `src/mix.js` | Soundscape channel definitions, curated & custom scenes, studio tuning, and `#mix=` hash codec |
+| `src/audio.js` | Live Web Audio procedural synthesis engine, EQ, reverb, stereo width, drift, masking & binaural |
 | `src/icons.js` | Minimal 1.5px geometric SVG icons |
-| `src/app.js` | UI wiring, persistence, keyboard shortcuts, and PWA registration |
-| `sw.js` / `manifest.webmanifest` | Offline Service Worker and installable PWA metadata |
-| `server.js` | Hardened zero-dependency static server for local/self-hosted use |
+| `src/app.js` | UI wiring, persistence, Scratchpad, keyboard shortcuts, and PWA registration |
+| `sw.js` / `manifest.webmanifest` | Network-first offline Service Worker and installable PWA metadata |
+| `server.js` | Hardened zero-dependency static server with public-asset allowlist |
 
 ## Adding a new procedural soundscape
 

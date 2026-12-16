@@ -4,6 +4,14 @@
   "description": "A minimal, offline-first focus timer and procedural Web Audio soundscape studio.",
   "type": "module",
   "license": "MIT",
+  "homepage": "https://hoxuanji.github.io/Still/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/hoxuanji/Still.git"
+  },
+  "bugs": {
+    "url": "https://github.com/hoxuanji/Still/issues"
+  },
   "keywords": [
     "focus-timer",
     "pomodoro",

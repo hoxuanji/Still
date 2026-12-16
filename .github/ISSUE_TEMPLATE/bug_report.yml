@@ -1,0 +1,43 @@
+name: Bug Report
+description: Report a visual glitch, timer bug, audio crackle, or PWA issue
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the issue clearly and what you expected to happen instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open Still
+        2. Enable Rain and Organic Drift
+        3. ...
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Browser & OS
+      placeholder: e.g., Chrome 131 on macOS 15, Safari on iOS 18
+    validations:
+      required: true
+
+  - type: input
+    id: audio-device
+    attributes:
+      label: Audio output device (if audio-related)
+      placeholder: e.g., AirPods Pro, MacBook speakers, USB DAC + headphones
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Console errors or screenshots
+      description: Optional — paste any DevTools console messages or drag screenshots here.

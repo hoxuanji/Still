@@ -9,6 +9,12 @@
   Zero dependencies · Zero external audio files · Zero tracking · Installable PWA
 </p>
 
+<p align="center">
+  <a href="https://github.com/hoxuanji/Still/actions/workflows/ci.yml"><img src="https://github.com/hoxuanji/Still/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License" /></a>
+  <a href="https://hoxuanji.github.io/Still/"><img src="https://img.shields.io/badge/demo-live%20app-eb9e8e.svg" alt="Live Demo" /></a>
+</p>
+
 ---
 
 ## Why Still?
@@ -78,6 +84,14 @@ npm test      # Run unit, UI integrity, and server tests
 ## Privacy
 
 All preferences, soundscape mixes, studio tuning, intentions, and session logs remain strictly inside your browser's `localStorage`. Adaptive noise masking reads local RMS only and never records or transmits audio.
+
+## Community & Ideas
+
+Ideas, new procedural soundscapes, theme refinements, and bug fixes are warmly welcomed!
+
+- **Pitch an idea or soundscape:** Open an [Idea / Soundscape issue](https://github.com/hoxuanji/Still/issues/new/choose) or start a thread in [GitHub Discussions](https://github.com/hoxuanji/Still/discussions).
+- **Contribute code:** Read [CONTRIBUTING.md](./CONTRIBUTING.md) for our architecture map and 3-step guide to adding a new Web Audio soundscape.
+- **Community & safety:** Please review our [Code of Conduct](./CODE_OF_CONDUCT.md), [Security Policy](./SECURITY.md), and [Changelog](./CHANGELOG.md).
 
 ## License
 
