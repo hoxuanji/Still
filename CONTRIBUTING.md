@@ -1,6 +1,6 @@
 # Contributing to Still
 
-Thank you for your interest in contributing to **Still**! All community participation follows our [Code of Conduct](./CODE_OF_CONDUCT.md). For security or privacy issues, please see [SECURITY.md](./SECURITY.md).
+Thank you for your interest in contributing to **Still**! All community participation follows our [Code of Conduct](./CODE_OF_CONDUCT.md). Please also review our [Accessibility Statement](./ACCESSIBILITY.md), and for security or privacy issues see [SECURITY.md](./SECURITY.md).
 
 ## Design philosophy
 

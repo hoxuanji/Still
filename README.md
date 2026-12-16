@@ -91,7 +91,7 @@ Ideas, new procedural soundscapes, theme refinements, and bug fixes are warmly w
 
 - **Pitch an idea or soundscape:** Open an [Idea / Soundscape issue](https://github.com/hoxuanji/Still/issues/new/choose) or start a thread in [GitHub Discussions](https://github.com/hoxuanji/Still/discussions).
 - **Contribute code:** Read [CONTRIBUTING.md](./CONTRIBUTING.md) for our architecture map and 3-step guide to adding a new Web Audio soundscape.
-- **Community & safety:** Please review our [Code of Conduct](./CODE_OF_CONDUCT.md), [Security Policy](./SECURITY.md), and [Changelog](./CHANGELOG.md).
+- **Community & safety:** Please review our [Code of Conduct](./CODE_OF_CONDUCT.md), [Accessibility Statement](./ACCESSIBILITY.md), [Security Policy](./SECURITY.md), and [Changelog](./CHANGELOG.md).
 
 ## License
 
