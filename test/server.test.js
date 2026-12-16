@@ -30,6 +30,15 @@ test('static server serves all PWA assets, supports HEAD, and enforces security 
     assert.equal(htmlRes.status, 200);
     assert.match(htmlRes.headers.get('content-type') || '', /text\/html/);
     assert.equal(htmlRes.headers.get('x-content-type-options'), 'nosniff');
+    const csp = htmlRes.headers.get('content-security-policy') || '';
+    assert.match(csp, /default-src 'self'/);
+    assert.match(csp, /script-src 'self'/);
+    assert.match(csp, /object-src 'none'/);
+    assert.match(csp, /frame-ancestors 'self'/);
+    assert.doesNotMatch(csp, /unsafe-inline|unsafe-eval/);
+    const permPolicy = htmlRes.headers.get('permissions-policy') || '';
+    assert.match(permPolicy, /microphone=\(self\)/);
+    assert.match(permPolicy, /camera=\(\)/);
     const html = await htmlRes.text();
     assert.match(html, /Still — Quiet Focus Desk/);
 

@@ -40,3 +40,12 @@ test('manifest.webmanifest and SVG assets are valid and present', async () => {
     assert.match(svg, /<\/svg>/);
   }
 });
+
+test('index.html enforces strict CSP with zero inline scripts or event handlers', async () => {
+  const html = await fs.readFile(path.join(ROOT_DIR, 'index.html'), 'utf8');
+  assert.match(html, /http-equiv="Content-Security-Policy"/);
+  assert.match(html, /default-src 'self'/);
+  assert.match(html, /script-src 'self'/);
+  assert.doesNotMatch(html, /frame-ancestors/); // meta CSP must not contain frame-ancestors
+  assert.doesNotMatch(html, /\son[a-z]+\s*=/i); // zero inline event handlers
+});
