@@ -1,0 +1,26 @@
+{
+  "name": "still",
+  "version": "1.0.0",
+  "description": "A minimal, offline-first focus timer and procedural Web Audio soundscape studio.",
+  "type": "module",
+  "license": "MIT",
+  "keywords": [
+    "focus-timer",
+    "pomodoro",
+    "ambient-sound",
+    "web-audio",
+    "soundscape",
+    "pwa",
+    "offline-first",
+    "minimalist"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "check": "node --check server.js sw.js src/app.js src/audio.js src/history.js src/icons.js src/mix.js src/timer.js",
+    "test": "node --test"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "name": "Still — Quiet Focus Desk",
+  "short_name": "Still",
+  "description": "A minimal, offline-first focus timer and audiophile procedural Web Audio soundscape studio.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0b0d12",
+  "theme_color": "#0b0d12",
+  "categories": ["productivity", "lifestyle", "utilities"],
+  "icons": [
+    {
+      "src": "./assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

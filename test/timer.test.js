@@ -1,0 +1,108 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  PRESETS,
+  MIN_MINUTES,
+  MAX_MINUTES,
+  formatTime,
+  formatMinutesLabel,
+  getDateKey,
+  createTimerState,
+  selectPreset,
+  adjustMinutes,
+  resetTimer,
+  toggleRunning,
+  syncTimer,
+  getNextPresetId,
+  getRemainingSeconds,
+  getProgressRatio,
+} from '../src/timer.js';
+
+test('formatTime formats seconds as MM:SS and clamps negatives', () => {
+  assert.equal(formatTime(1500), '25:00');
+  assert.equal(formatTime(65), '01:05');
+  assert.equal(formatTime(0), '00:00');
+  assert.equal(formatTime(-12), '00:00');
+});
+
+test('formatMinutesLabel formats short and hour-long durations cleanly', () => {
+  assert.equal(formatMinutesLabel(0), '0m');
+  assert.equal(formatMinutesLabel(45), '45m');
+  assert.equal(formatMinutesLabel(60), '1h');
+  assert.equal(formatMinutesLabel(95), '1h 35m');
+});
+
+test('getDateKey returns YYYY-MM-DD', () => {
+  const sample = new Date(2026, 11, 16);
+  assert.equal(getDateKey(sample), '2026-12-16');
+});
+
+test('preset selection and minute adjustment respect bounds', () => {
+  let state = createTimerState('focus');
+  assert.equal(state.durationMs, PRESETS.focus.minutes * 60 * 1000);
+
+  state = selectPreset(state, 'break');
+  assert.equal(state.presetId, 'break');
+  assert.equal(state.durationMs, 5 * 60 * 1000);
+
+  state = adjustMinutes(state, -10);
+  assert.equal(state.durationMs, MIN_MINUTES * 60 * 1000);
+
+  state = adjustMinutes(state, 500);
+  assert.equal(state.durationMs, MAX_MINUTES * 60 * 1000);
+});
+
+test('adjustMinutes is ignored while timer is running', () => {
+  let state = createTimerState('focus');
+  state = toggleRunning(state, 1000);
+  const unchanged = adjustMinutes(state, 5);
+  assert.equal(unchanged.durationMs, state.durationMs);
+});
+
+test('syncTimer is drift-free across throttled jumps and completes cleanly', () => {
+  let state = createTimerState('break');
+  state = adjustMinutes(state, -4); // 1 minute = 60_000ms
+  state = toggleRunning(state, 10_000);
+  assert.equal(state.running, true);
+  assert.equal(state.endsAt, 70_000);
+
+  // Jump 45 seconds forward (simulating background tab throttling)
+  const mid = syncTimer(state, 55_000);
+  assert.equal(mid.finished, false);
+  assert.equal(getRemainingSeconds(mid.state), 15);
+  assert.equal(getProgressRatio(mid.state), 0.75);
+
+  // Pause and resume 10 seconds later
+  const paused = toggleRunning(mid.state, 55_000);
+  assert.equal(paused.running, false);
+  assert.equal(paused.remainingMs, 15_000);
+
+  const resumed = toggleRunning(paused, 65_000);
+  assert.equal(resumed.endsAt, 80_000);
+
+  // Finish
+  const done = syncTimer(resumed, 80_500);
+  assert.equal(done.finished, true);
+  assert.equal(done.state.remainingMs, 0);
+  assert.equal(done.state.running, false);
+  assert.equal(done.state.completedCycle, true);
+
+  // Restarting from completed state restores full duration
+  const restarted = toggleRunning(done.state, 90_000);
+  assert.equal(restarted.running, true);
+  assert.equal(restarted.remainingMs, state.durationMs);
+});
+
+test('resetTimer and getNextPresetId behave predictably', () => {
+  let state = createTimerState('deep');
+  state = toggleRunning(state, 1000);
+  state = syncTimer(state, 61_000).state;
+  state = resetTimer(state);
+  assert.equal(state.running, false);
+  assert.equal(state.remainingMs, state.durationMs);
+  assert.equal(getProgressRatio(state), 0);
+
+  assert.equal(getNextPresetId('focus'), 'break');
+  assert.equal(getNextPresetId('deep'), 'break');
+  assert.equal(getNextPresetId('break'), 'focus');
+});

@@ -1,0 +1,474 @@
+<!doctype html>
+<html lang="en" data-theme="nocturne">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Still — Quiet Focus Desk</title>
+    <meta
+      name="description"
+      content="A minimal, offline-first focus timer and audiophile procedural Web Audio soundscape studio. Zero dependencies, zero tracking."
+    />
+    <meta name="theme-color" content="#0b0d12" id="meta-theme-color" />
+    <meta property="og:title" content="Still — Quiet Focus Desk" />
+    <meta
+      property="og:description"
+      content="Minimal focus dial with 8 mastering-grade procedural Web Audio soundscapes, 3-band EQ, convolution space, and psychoacoustic noise masking."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="./assets/og-card.svg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />
+    <link rel="apple-touch-icon" href="./assets/icon.svg" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <div class="brand">
+          <svg class="brand-mark" id="brand-mark" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <defs>
+              <linearGradient id="brand-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="var(--accent-a)" />
+                <stop offset="100%" stop-color="var(--accent-b)" />
+              </linearGradient>
+            </defs>
+            <circle class="brand-mark-ring" cx="12" cy="12" r="9.2" stroke-width="1.6" />
+            <path
+              d="M 12 2.8 A 9.2 9.2 0 1 1 4.4 17.2"
+              stroke="url(#brand-grad)"
+              stroke-width="2"
+              stroke-linecap="round"
+            />
+            <circle class="brand-mark-core" cx="12" cy="12" r="2.1" />
+          </svg>
+          <span class="brand-name">Still</span>
+        </div>
+
+        <nav class="topbar-right" aria-label="Workspace actions">
+          <button
+            type="button"
+            class="tally-btn"
+            id="tally-btn"
+            aria-label="Open session history and insights"
+            title="Focus rhythm"
+          >
+            <span class="tally-dots" id="tally-dots" aria-hidden="true"></span>
+            <span class="tally-label" id="tally-label">0 today</span>
+          </button>
+
+          <div class="util-group">
+            <button
+              type="button"
+              class="quiet-btn"
+              id="zen-toggle"
+              aria-pressed="false"
+              title="Zen mode (Z)"
+            >
+              Zen
+            </button>
+
+            <button
+              type="button"
+              class="quiet-btn theme-btn"
+              id="theme-toggle"
+              aria-label="Cycle color theme"
+              title="Theme: Nocturne · Alabaster · Aurora (T)"
+            >
+              <span class="theme-swatch" aria-hidden="true"></span>
+              <span id="theme-label">Nocturne</span>
+            </button>
+
+            <button
+              type="button"
+              class="icon-btn quiet-icon-btn"
+              id="settings-btn"
+              aria-label="Preferences and keyboard shortcuts"
+              title="Preferences (?)"
+            >
+              <svg
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.5"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="10" cy="10" r="2.2" />
+                <path d="M10 3.2v1.6M10 15.2v1.6M3.2 10h1.6M15.2 10h1.6M5.2 5.2l1.1 1.1M13.7 13.7l1.1 1.1M14.8 5.2l-1.1 1.1M6.3 13.7l-1.1 1.1" />
+              </svg>
+            </button>
+          </div>
+        </nav>
+      </header>
+
+      <section class="desk" aria-label="Focus timer">
+        <div class="preset-bar" role="tablist" aria-label="Timer presets">
+          <button type="button" class="preset-btn is-active" data-preset="focus" role="tab" aria-selected="true">
+            Focus
+          </button>
+          <button type="button" class="preset-btn" data-preset="deep" role="tab" aria-selected="false">
+            Deep
+          </button>
+          <button type="button" class="preset-btn" data-preset="break" role="tab" aria-selected="false">
+            Break
+          </button>
+        </div>
+
+        <div class="dial-wrap" id="dial-wrap">
+          <svg class="dial-svg" viewBox="0 0 260 260" aria-hidden="true">
+            <defs>
+              <linearGradient id="dial-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="var(--accent-a)" />
+                <stop offset="100%" stop-color="var(--accent-b)" />
+              </linearGradient>
+            </defs>
+            <circle class="dial-face" cx="130" cy="130" r="124" />
+            <g class="dial-ticks" id="dial-ticks"></g>
+            <circle class="dial-track" cx="130" cy="130" r="103" />
+            <circle
+              class="dial-progress"
+              id="dial-progress"
+              cx="130"
+              cy="130"
+              r="103"
+              stroke="url(#dial-grad)"
+            />
+            <circle class="dial-bead-halo" id="dial-bead-halo" cx="233" cy="130" r="10" />
+            <circle class="dial-bead" id="dial-bead" cx="233" cy="130" r="4" />
+          </svg>
+
+          <div class="dial-center">
+            <div class="time-display" id="time-display" aria-live="off">25:00</div>
+            <div class="time-nudge">
+              <button type="button" class="nudge-btn" id="minus-min" aria-label="Subtract 1 minute">−1</button>
+              <span class="status-tag" id="status-tag">Ready</span>
+              <button type="button" class="nudge-btn" id="plus-min" aria-label="Add 1 minute">+1</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="controls">
+          <button type="button" class="primary-btn" id="toggle-btn">
+            <span class="btn-icon" id="toggle-icon" aria-hidden="true"></span>
+            <span id="toggle-label">Start</span>
+          </button>
+          <button type="button" class="secondary-btn is-idle" id="reset-btn">Reset</button>
+          <button type="button" class="secondary-btn is-hidden" id="next-cycle-btn">Start break</button>
+        </div>
+
+        <div class="intention-wrap">
+          <label class="sr-only" for="intention-input">Current focus intention</label>
+          <input
+            id="intention-input"
+            class="intention-input"
+            type="text"
+            maxlength="80"
+            placeholder="Focus intention…"
+            autocomplete="off"
+          />
+          <button
+            type="button"
+            class="intention-clear is-hidden"
+            id="intention-clear"
+            aria-label="Clear focus intention"
+            title="Clear"
+          >
+            ×
+          </button>
+        </div>
+      </section>
+
+      <section class="mixer" id="mixer" aria-label="Procedural soundscape studio">
+        <div class="mixer-head">
+          <div class="mixer-title-group">
+            <span class="mixer-title">Soundscape</span>
+            <span class="active-badge is-hidden" id="active-badge"></span>
+            <button type="button" class="resume-pill is-hidden" id="resume-audio-btn">
+              Resume
+            </button>
+          </div>
+
+          <div class="mixer-actions">
+            <label class="master-vol" title="Master volume">
+              <span class="sr-only">Master volume</span>
+              <input
+                type="range"
+                id="master-volume"
+                class="master-slider"
+                min="0"
+                max="100"
+                value="85"
+                aria-label="Master volume"
+              />
+            </label>
+
+            <button
+              type="button"
+              class="icon-btn quiet-icon-btn"
+              id="mute-btn"
+              aria-pressed="false"
+              aria-label="Mute or unmute sound"
+              title="Mute (M)"
+            ></button>
+
+            <button
+              type="button"
+              class="quiet-btn tune-btn"
+              id="studio-btn"
+              title="Audio Lab — EQ, Space, Noise Mask & Binaural (E)"
+            >
+              <svg
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.5"
+                stroke-linecap="round"
+                aria-hidden="true"
+              >
+                <path d="M4 6h12M4 10h12M4 14h12" />
+                <circle cx="7.5" cy="6" r="1.5" fill="var(--surface)" />
+                <circle cx="13" cy="10" r="1.5" fill="var(--surface)" />
+                <circle cx="8.5" cy="14" r="1.5" fill="var(--surface)" />
+              </svg>
+              <span>Tune</span>
+            </button>
+
+            <button
+              type="button"
+              class="icon-btn quiet-icon-btn"
+              id="share-mix-btn"
+              aria-label="Copy shareable mix URL"
+              title="Share mix link"
+            >
+              <svg
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.5"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M8.5 11.5l3-3" />
+                <path d="M10.8 6.5l1.4-1.4a2.8 2.8 0 0 1 4 4l-1.4 1.4" />
+                <path d="M9.2 13.5l-1.4 1.4a2.8 2.8 0 1 1-4-4l1.4-1.4" />
+              </svg>
+            </button>
+
+            <button
+              type="button"
+              class="icon-btn quiet-icon-btn"
+              id="clear-mix-btn"
+              aria-label="Silence all channels"
+              title="Clear mix"
+            >
+              <svg
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.5"
+                stroke-linecap="round"
+                aria-hidden="true"
+              >
+                <path d="M6 6l8 8M14 6l-8 8" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="scene-strip" id="scene-strip" role="group" aria-label="Soundscape scenes"></div>
+
+        <div class="channels" id="channels"></div>
+      </section>
+
+      <footer class="foot">
+        <div class="foot-shortcuts">
+          <span><kbd>Space</kbd> start</span>
+          <span><kbd>E</kbd> audio</span>
+          <span><kbd>Z</kbd> zen</span>
+          <span><kbd>?</kbd> keys</span>
+        </div>
+        <span class="foot-note">Offline · Pure Web Audio</span>
+      </footer>
+    </main>
+
+    <!-- Audiophile Audio Lab Modal -->
+    <dialog class="modal studio-modal" id="studio-dialog" aria-labelledby="studio-title">
+      <div class="modal-head">
+        <div>
+          <h2 class="modal-title" id="studio-title">Audio Lab</h2>
+          <p class="modal-sub">Mastering EQ, acoustics &amp; masking</p>
+        </div>
+        <button type="button" class="icon-btn quiet-icon-btn" data-close-dialog="studio-dialog" aria-label="Close">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+            <path d="M5 5l10 10M15 5L5 15" />
+          </svg>
+        </button>
+      </div>
+
+      <canvas class="spectrum-canvas" id="spectrum-canvas" width="420" height="44" aria-hidden="true"></canvas>
+
+      <div class="studio-section">
+        <div class="studio-section-head">
+          <span class="section-label">Tone EQ</span>
+          <div class="eq-presets" id="eq-presets" role="group" aria-label="EQ voicing presets"></div>
+        </div>
+        <div class="studio-grid-3">
+          <label class="knob-field">
+            <div class="knob-row"><span>Low</span><span class="knob-val" id="val-eq-low">0 dB</span></div>
+            <input type="range" id="ctrl-eq-low" class="channel-slider" min="-8" max="8" step="0.5" value="0" />
+          </label>
+          <label class="knob-field">
+            <div class="knob-row"><span>Mid</span><span class="knob-val" id="val-eq-mid">0 dB</span></div>
+            <input type="range" id="ctrl-eq-mid" class="channel-slider" min="-6" max="6" step="0.5" value="0" />
+          </label>
+          <label class="knob-field">
+            <div class="knob-row"><span>High</span><span class="knob-val" id="val-eq-high">0 dB</span></div>
+            <input type="range" id="ctrl-eq-high" class="channel-slider" min="-10" max="6" step="0.5" value="0" />
+          </label>
+        </div>
+      </div>
+
+      <div class="studio-section">
+        <div class="studio-grid-2">
+          <label class="knob-field">
+            <div class="knob-row"><span>Space</span><span class="knob-val" id="val-space">28%</span></div>
+            <input type="range" id="ctrl-space" class="channel-slider" min="0" max="100" value="28" />
+          </label>
+          <label class="knob-field">
+            <div class="knob-row"><span>Stereo Width</span><span class="knob-val" id="val-width">110%</span></div>
+            <input type="range" id="ctrl-width" class="channel-slider" min="0" max="150" value="110" />
+          </label>
+        </div>
+      </div>
+
+      <div class="studio-section">
+        <div class="studio-section-head">
+          <span class="section-label">Noise Mask</span>
+          <div class="seg-control" id="mask-picker" role="group" aria-label="Psychoacoustic noise masking"></div>
+        </div>
+        <label class="knob-field">
+          <div class="knob-row">
+            <span class="micro-note" id="mask-note">Psychoacoustic floor · pair with headphone ANC</span>
+            <span class="knob-val" id="val-mask-level">35%</span>
+          </div>
+          <input type="range" id="ctrl-mask-level" class="channel-slider" min="0" max="100" value="35" />
+        </label>
+      </div>
+
+      <div class="studio-section">
+        <div class="studio-section-head">
+          <span class="section-label">Binaural</span>
+          <div class="seg-control" id="binaural-picker" role="group" aria-label="Binaural focus beat"></div>
+        </div>
+        <label class="knob-field">
+          <div class="knob-row">
+            <span class="micro-note">Pure L/R stereo sine · best on headphones</span>
+            <span class="knob-val" id="val-binaural-level">25%</span>
+          </div>
+          <input type="range" id="ctrl-binaural-level" class="channel-slider" min="0" max="100" value="25" />
+        </label>
+      </div>
+
+      <div class="modal-foot">
+        <button type="button" class="ghost-btn" id="reset-studio-btn">Reset tuning</button>
+        <button type="button" class="ghost-btn" data-close-dialog="studio-dialog">Done</button>
+      </div>
+    </dialog>
+
+    <!-- Session History & 7-Day Rhythm Modal -->
+    <dialog class="modal" id="history-dialog" aria-labelledby="history-title">
+      <div class="modal-head">
+        <div>
+          <h2 class="modal-title" id="history-title">Focus rhythm</h2>
+          <p class="modal-sub" id="history-summary">0 sessions · 0m today</p>
+        </div>
+        <button type="button" class="icon-btn quiet-icon-btn" data-close-dialog="history-dialog" aria-label="Close">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+            <path d="M5 5l10 10M15 5L5 15" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="rhythm-chart" id="rhythm-chart" aria-label="Last 7 days focus activity"></div>
+
+      <div class="session-list-wrap">
+        <div class="section-label">Today</div>
+        <ul class="session-list" id="session-list"></ul>
+      </div>
+
+      <div class="modal-foot">
+        <button type="button" class="ghost-btn" id="export-csv-btn">Export CSV</button>
+        <button type="button" class="ghost-btn danger-btn" id="clear-history-btn">Clear</button>
+      </div>
+    </dialog>
+
+    <!-- Preferences & Keyboard Shortcuts Modal -->
+    <dialog class="modal" id="settings-dialog" aria-labelledby="settings-title">
+      <div class="modal-head">
+        <div>
+          <h2 class="modal-title" id="settings-title">Preferences</h2>
+          <p class="modal-sub">Local only</p>
+        </div>
+        <button type="button" class="icon-btn quiet-icon-btn" data-close-dialog="settings-dialog" aria-label="Close">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+            <path d="M5 5l10 10M15 5L5 15" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="pref-list">
+        <div class="pref-row">
+          <div>
+            <div class="pref-label">Chime</div>
+            <div class="pref-desc">End-of-session tone</div>
+          </div>
+          <div class="pref-control-group">
+            <div class="seg-control" id="chime-picker" role="group" aria-label="Completion sound">
+              <button type="button" class="seg-btn" data-chime="bowl">Bowl</button>
+              <button type="button" class="seg-btn" data-chime="bell">Bell</button>
+              <button type="button" class="seg-btn" data-chime="off">Off</button>
+            </div>
+            <button type="button" class="ghost-btn" id="test-chime-btn">Test</button>
+          </div>
+        </div>
+
+        <label class="pref-row pref-toggle-row">
+          <div>
+            <div class="pref-label">Auto-advance</div>
+            <div class="pref-desc">Flow from Focus to Break</div>
+          </div>
+          <input type="checkbox" class="switch-input" id="pref-auto-cycle" />
+        </label>
+
+        <label class="pref-row pref-toggle-row">
+          <div>
+            <div class="pref-label">Notifications</div>
+            <div class="pref-desc" id="notif-desc">Alert when complete in another tab</div>
+          </div>
+          <input type="checkbox" class="switch-input" id="pref-notifications" />
+        </label>
+      </div>
+
+      <div class="shortcuts-block">
+        <div class="section-label">Shortcuts</div>
+        <div class="shortcuts-grid">
+          <div class="shortcut-item"><kbd>Space</kbd><span>Start / Pause</span></div>
+          <div class="shortcut-item"><kbd>R</kbd><span>Reset</span></div>
+          <div class="shortcut-item"><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd><span>Focus / Deep / Break</span></div>
+          <div class="shortcut-item"><kbd>E</kbd><span>Audio Lab</span></div>
+          <div class="shortcut-item"><kbd>M</kbd><span>Mute</span></div>
+          <div class="shortcut-item"><kbd>Z</kbd><span>Zen mode</span></div>
+          <div class="shortcut-item"><kbd>T</kbd><span>Theme</span></div>
+          <div class="shortcut-item"><kbd>Esc</kbd><span>Close / Exit</span></div>
+        </div>
+      </div>
+    </dialog>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+    <script type="module" src="./src/app.js"></script>
+  </body>
+</html>
