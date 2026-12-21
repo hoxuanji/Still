@@ -168,7 +168,26 @@
           </svg>
 
           <div class="dial-center">
-            <div class="time-display" id="time-display" aria-live="off">25:00</div>
+            <button
+              type="button"
+              class="time-display is-editable"
+              id="time-display"
+              aria-live="off"
+              aria-label="Edit timer duration, currently 25:00"
+              title="Click to type timer (e.g. 45 or 15:30)"
+            >25:00</button>
+            <label class="sr-only" for="time-input">Type timer duration</label>
+            <input
+              type="text"
+              id="time-input"
+              class="time-input is-hidden"
+              inputmode="text"
+              maxlength="10"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="25:00"
+              aria-label="Type timer duration in minutes or MM:SS"
+            />
             <div class="time-nudge">
               <button type="button" class="nudge-btn" id="minus-min" aria-label="Subtract 1 minute">−1</button>
               <span class="status-tag" id="status-tag">Ready</span>

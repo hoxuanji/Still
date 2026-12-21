@@ -9,6 +9,8 @@ import {
   createTimerState,
   selectPreset,
   adjustMinutes,
+  parseTimeInput,
+  setDurationSeconds,
   resetTimer,
   toggleRunning,
   syncTimer,
@@ -89,6 +91,7 @@ const els = {
   dialBeadHalo: document.getElementById('dial-bead-halo'),
   dialBead: document.getElementById('dial-bead'),
   timeDisplay: document.getElementById('time-display'),
+  timeInput: document.getElementById('time-input'),
   statusTag: document.getElementById('status-tag'),
   toggleBtn: document.getElementById('toggle-btn'),
   toggleIcon: document.getElementById('toggle-icon'),
@@ -198,6 +201,8 @@ let prefs = {
 const audio = new SoundscapeEngine();
 let timer = createTimerState('focus', prefs.durations);
 let deskMode = 'timer'; // 'timer' | 'breathe'
+let editingTime = false;
+let timeEditInitialValue = '';
 let breathPatternId = 'box';
 let breathRunning = false;
 let breathStartedAt = 0;
@@ -330,6 +335,16 @@ function setDialArc(progress, running) {
   document.documentElement.setAttribute('data-running', String(running));
 }
 
+function setToggleButton(iconKey, label) {
+  if (els.toggleIcon.dataset.icon !== iconKey) {
+    els.toggleIcon.dataset.icon = iconKey;
+    els.toggleIcon.innerHTML = ACTION_ICONS[iconKey] || '';
+  }
+  if (els.toggleLabel.textContent !== label) {
+    els.toggleLabel.textContent = label;
+  }
+}
+
 /* Dial-Native Breathing Mode */
 function stopBreathLoop() {
   if (breathRafId !== null) {
@@ -346,6 +361,10 @@ function renderBreathFrame(frame = null) {
   els.nextCycleBtn.classList.add('is-hidden');
   els.minusMin.disabled = true;
   els.plusMin.disabled = true;
+  els.timeDisplay.classList.remove('is-editable');
+  els.timeDisplay.setAttribute('aria-disabled', 'true');
+  els.timeDisplay.tabIndex = -1;
+  els.timeDisplay.title = '';
 
   els.presetButtons.forEach((btn) => {
     const active = btn.dataset.preset === 'breathe';
@@ -358,16 +377,14 @@ function renderBreathFrame(frame = null) {
     els.timeDisplay.textContent = frame.phaseLabel;
     els.statusTag.textContent = `${frame.secondsLeft}s`;
     setDialArc(frame.phaseProgress, true);
-    els.toggleIcon.innerHTML = ACTION_ICONS.pause;
-    els.toggleLabel.textContent = 'Pause';
+    setToggleButton('pause', 'Pause');
     document.title = `${frame.phaseLabel} · Still`;
   } else {
     els.dialWrap.style.setProperty('--breath-scale', '1');
     els.timeDisplay.textContent = pattern.name;
     els.statusTag.textContent = pattern.label;
     setDialArc(0, false);
-    els.toggleIcon.innerHTML = ACTION_ICONS.play;
-    els.toggleLabel.textContent = 'Start';
+    setToggleButton('play', 'Start');
     document.title = 'Breathe · Still';
   }
 }
@@ -392,9 +409,11 @@ function runBreathLoop() {
 }
 
 function enterBreatheMode() {
+  closeTimeEditor();
   stopLoop();
   if (timer.running) {
     timer = toggleRunning(timer, Date.now());
+    audio.pause({ fadeSeconds: 0.14 });
   }
   audio.setSessionFade(1, 0.4);
   deskMode = 'breathe';
@@ -403,6 +422,7 @@ function enterBreatheMode() {
   breathLastPhaseKey = null;
   document.documentElement.setAttribute('data-mode', 'breathe');
   renderBreathFrame(null);
+  updateMixerChrome();
 }
 
 function exitBreatheMode() {
@@ -418,19 +438,22 @@ function exitBreatheMode() {
 }
 
 function toggleBreathRunning() {
-  unlockAudioIfNeeded();
-  audio.setSessionFade(1, 0.4);
   if (breathRunning) {
     breathPausedElapsed = performance.now() - breathStartedAt;
     breathRunning = false;
     stopBreathLoop();
+    audio.pause({ fadeSeconds: 0.14 });
     renderBreathFrame(null);
   } else {
     breathRunning = true;
     breathStartedAt = performance.now() - breathPausedElapsed;
     breathLastPhaseKey = null;
+    audio.resume({ fadeSeconds: 0.28 });
+    unlockAudioIfNeeded();
+    audio.setSessionFade(1, 0.4);
     runBreathLoop();
   }
+  updateMixerChrome();
 }
 
 /* Session Tally & Focus Rhythm */
@@ -514,6 +537,65 @@ function renderHistoryDialog() {
   });
 }
 
+/* Inline Timer Typing */
+function isInActiveSessionFade() {
+  return Boolean(
+    deskMode === 'timer' &&
+    timer.running &&
+    prefs.fadeOut &&
+    timer.durationMs > FADE_WINDOW_MS &&
+    timer.remainingMs <= FADE_WINDOW_MS
+  );
+}
+
+function openTimeEditor() {
+  if (deskMode !== 'timer' || timer.running || editingTime) return;
+  editingTime = true;
+  const displaySecs = timer.completedCycle
+    ? Math.round(timer.durationMs / 1000)
+    : getRemainingSeconds(timer);
+  timeEditInitialValue = formatTime(displaySecs);
+  els.timeInput.value = timeEditInitialValue;
+  els.timeDisplay.classList.add('is-hidden');
+  els.timeInput.classList.remove('is-hidden');
+  els.timeInput.focus();
+  els.timeInput.select();
+}
+
+function closeTimeEditor({ restoreFocus = false } = {}) {
+  if (!editingTime) return;
+  editingTime = false;
+  els.timeInput.classList.add('is-hidden');
+  els.timeDisplay.classList.remove('is-hidden');
+  if (restoreFocus) {
+    els.timeDisplay.focus();
+  }
+}
+
+function commitTimeEditor({ restoreFocus = false } = {}) {
+  if (!editingTime) return;
+  const raw = els.timeInput.value.trim();
+  const initial = timeEditInitialValue;
+  closeTimeEditor({ restoreFocus });
+
+  if (!raw || raw === initial) {
+    renderTimer();
+    return;
+  }
+
+  const parsed = parseTimeInput(raw);
+  if (!parsed) {
+    showToast('Type minutes (e.g. 25) or MM:SS (e.g. 15:30)');
+    renderTimer();
+    return;
+  }
+
+  timer = setDurationSeconds(timer, parsed.seconds);
+  renderTimer();
+  const label = formatTime(parsed.seconds);
+  showToast(parsed.clamped ? `Timer clamped to ${label}` : `Timer set to ${label}`);
+}
+
 function renderTimer() {
   if (deskMode === 'breathe') {
     renderBreathFrame(null);
@@ -527,6 +609,16 @@ function renderTimer() {
   const formatted = formatTime(secs);
   els.timeDisplay.textContent = formatted;
 
+  const editable = !timer.running;
+  els.timeDisplay.classList.toggle('is-editable', editable);
+  els.timeDisplay.setAttribute('aria-disabled', String(!editable));
+  els.timeDisplay.tabIndex = editable ? 0 : -1;
+  els.timeDisplay.setAttribute(
+    'aria-label',
+    editable ? `Edit timer duration, currently ${formatted}` : `Time remaining ${formatted}`
+  );
+  els.timeDisplay.title = editable ? 'Click to type timer (e.g. 45 or 15:30)' : '';
+
   const progress = getProgressRatio(timer);
   setDialArc(progress, timer.running);
 
@@ -534,14 +626,11 @@ function renderTimer() {
   const isUntouched = !timer.running && !timer.completedCycle && timer.remainingMs === timer.durationMs;
 
   if (timer.running) {
-    els.toggleIcon.innerHTML = ACTION_ICONS.pause;
-    els.toggleLabel.textContent = 'Pause';
+    setToggleButton('pause', 'Pause');
   } else if (timer.completedCycle) {
-    els.toggleIcon.innerHTML = ACTION_ICONS.restart;
-    els.toggleLabel.textContent = 'Restart';
+    setToggleButton('restart', 'Restart');
   } else {
-    els.toggleIcon.innerHTML = ACTION_ICONS.play;
-    els.toggleLabel.textContent = isPausedMidway ? 'Resume' : 'Start';
+    setToggleButton('play', isPausedMidway ? 'Resume' : 'Start');
   }
 
   els.resetBtn.classList.toggle('is-idle', isUntouched);
@@ -601,10 +690,15 @@ function stopLoop() {
 
 function handleCompletion(completedState) {
   stopLoop();
-  if (prefs.fadeOut) {
-    audio.setSessionFade(0.06, 0.55);
-  }
   audio.playCompletionSound(prefs.chime);
+  if (prefs.autoCycle) {
+    if (prefs.fadeOut) {
+      audio.setSessionFade(0.08, 0.55);
+    }
+  } else {
+    audio.pause({ fadeSeconds: 0.45, keepChime: true });
+    audio.setSessionFade(1, 0.2);
+  }
 
   const preset = PRESETS[completedState.presetId] || PRESETS.focus;
   if (preset.countsTowardTally) {
@@ -628,10 +722,14 @@ function handleCompletion(completedState) {
     timer = selectPreset(completedState, nextId, prefs.durations);
     timer = toggleRunning(timer, Date.now());
     setTimeout(() => {
-      if (timer.running) audio.setSessionFade(1, 1.4);
+      if (timer.running) {
+        audio.resume({ fadeSeconds: 0.6 });
+        audio.setSessionFade(1, 1.4);
+      }
     }, 2200);
     startLoop();
   }
+  updateMixerChrome();
 }
 
 function syncLoop() {
@@ -663,38 +761,52 @@ function handleToggle() {
     toggleBreathRunning();
     return;
   }
-  unlockAudioIfNeeded();
+  if (editingTime) {
+    commitTimeEditor();
+  }
   timer = toggleRunning(timer, Date.now());
   if (timer.running) {
+    audio.resume({ fadeSeconds: 0.28 });
+    unlockAudioIfNeeded();
     audio.setSessionFade(1, 0.55);
     startLoop();
   } else {
     stopLoop();
-    audio.setSessionFade(1, 0.35);
+    audio.pause({ fadeSeconds: 0.14 });
   }
   renderTimer();
+  updateMixerChrome();
 }
 
 function handleReset() {
   if (deskMode === 'breathe') return;
+  closeTimeEditor();
   stopLoop();
   timer = resetTimer(timer);
-  audio.setSessionFade(1, 0.4);
+  audio.pause({ fadeSeconds: 0.14 });
+  audio.setSessionFade(1, 0.2);
   renderTimer();
+  updateMixerChrome();
 }
 
 function handlePresetSelect(presetId) {
+  closeTimeEditor();
   if (presetId === 'breathe') {
     enterBreatheMode();
     return;
   }
+  const wasRunning = timer.running || breathRunning;
   if (deskMode === 'breathe') {
     exitBreatheMode();
   }
   stopLoop();
+  if (wasRunning) {
+    audio.pause({ fadeSeconds: 0.14 });
+  }
   audio.setSessionFade(1, 0.4);
   timer = selectPreset(timer, presetId, prefs.durations);
   renderTimer();
+  updateMixerChrome();
 }
 
 /* Soundscape Mixer & Scenes */
@@ -725,7 +837,14 @@ function renderScenes() {
     btn.textContent = scene.label;
 
     btn.addEventListener('click', () => {
-      audio.setSessionFade(1, 0.45);
+      const currentMix = getCurrentMixPct();
+      const targetMix = normalizeMix(scene.mix);
+      const alreadyMatches = CHANNELS.every((c) => currentMix[c.id] === targetMix[c.id]);
+      if (audio.paused) audio.resume({ fadeSeconds: 0.22 });
+      if (!isInActiveSessionFade()) audio.setSessionFade(1, 0.45);
+      if (alreadyMatches && audio.isRunning() && !audio.muted) {
+        return;
+      }
       applyMix(scene.mix, { startAudio: true });
       showToast(scene.label);
     });
@@ -761,7 +880,14 @@ function renderScenes() {
         showToast('Blend at least one channel first');
         return;
       }
-      const nextNum = customScenes.length + 1;
+      const usedNums = new Set(
+        customScenes
+          .map((c) => /^Custom\s+(\d+)$/.exec(c.label))
+          .filter(Boolean)
+          .map((m) => Number(m[1]))
+      );
+      let nextNum = 1;
+      while (usedNums.has(nextNum)) nextNum++;
       const entry = {
         id: `custom-${Date.now()}`,
         label: `Custom ${nextNum}`,
@@ -780,16 +906,18 @@ function renderScenes() {
 function updateMixerChrome() {
   const mix = getCurrentMixPct();
   const count = countActiveChannels(mix);
+  const anyAudio = hasActiveAudio(mix, audio.studio);
 
   els.activeBadge.textContent = String(count);
   els.activeBadge.classList.toggle('is-hidden', count === 0);
 
   els.shareMixBtn.classList.toggle('is-quiet', count === 0);
-  els.clearMixBtn.classList.toggle('is-quiet', count === 0);
+  els.clearMixBtn.classList.toggle('is-quiet', !anyAudio);
   els.studioBtn.classList.toggle('is-active', isStudioModified(audio.studio));
 
-  const needsUnlock = hasActiveAudio(mix, audio.studio) && !audio.isRunning() && !audio.muted;
+  const needsUnlock = anyAudio && !audio.isRunning() && !audio.muted && !audio.paused;
   els.resumeAudioBtn.classList.toggle('is-hidden', !needsUnlock);
+  document.documentElement.setAttribute('data-audio-paused', String(audio.paused));
 
   for (const [, entry] of sceneButtons) {
     const matches = CHANNELS.every((c) => mix[c.id] === entry.mix[c.id]);
@@ -797,8 +925,11 @@ function updateMixerChrome() {
   }
 }
 
-function saveMix() {
+function saveMix({ preserveHash = false } = {}) {
   writeStorage(STORAGE_KEYS.mix, getCurrentMixPct());
+  if (!preserveHash && window.location.hash.startsWith('#mix=')) {
+    window.history.replaceState(null, '', window.location.pathname);
+  }
 }
 
 function syncChannelUI(id, pct) {
@@ -810,8 +941,11 @@ function syncChannelUI(id, pct) {
   ctrl.card.classList.toggle('is-on', pct > 0);
 }
 
-function applyMix(rawMix, { startAudio = true } = {}) {
+function applyMix(rawMix, { startAudio = true, preserveHash = false } = {}) {
   const mix = normalizeMix(rawMix);
+  if (startAudio && hasActiveAudio(mix, audio.studio) && audio.paused) {
+    audio.resume({ fadeSeconds: 0.22 });
+  }
   for (const ch of CHANNELS) {
     const pct = mix[ch.id];
     if (pct > 0) rememberedLevels[ch.id] = pct;
@@ -825,13 +959,14 @@ function applyMix(rawMix, { startAudio = true } = {}) {
   if (startAudio && audio.muted && hasActiveAudio(mix, audio.studio)) {
     toggleMute();
   }
-  saveMix();
+  saveMix({ preserveHash });
   updateMixerChrome();
 }
 
 function unlockAudioIfNeeded() {
   const mix = getCurrentMixPct();
-  if (hasActiveAudio(mix, audio.studio) && !audio.isRunning()) {
+  if (hasActiveAudio(mix, audio.studio) && (!audio.isRunning() || audio.paused)) {
+    audio.resume({ fadeSeconds: 0.22 });
     audio.ensureContext();
     setTimeout(updateMixerChrome, 60);
   }
@@ -908,7 +1043,9 @@ function initMixer() {
       const next = Number(slider.value);
       if (next > 0) {
         rememberedLevels[ch.id] = next;
-        audio.setSessionFade(1, 0.35);
+        if (audio.paused) audio.resume({ fadeSeconds: 0.2 });
+        if (audio.muted) toggleMute();
+        if (!isInActiveSessionFade()) audio.setSessionFade(1, 0.35);
       }
       audio.setLevel(ch.id, next / 100, { triggerImmediateChime: true });
       syncChannelUI(ch.id, next);
@@ -919,7 +1056,11 @@ function initMixer() {
     toggle.addEventListener('click', () => {
       const current = Number(slider.value);
       const next = current > 0 ? 0 : rememberedLevels[ch.id] || ch.defaultPct;
-      if (next > 0) audio.setSessionFade(1, 0.35);
+      if (next > 0) {
+        if (audio.paused) audio.resume({ fadeSeconds: 0.2 });
+        if (audio.muted) toggleMute();
+        if (!isInActiveSessionFade()) audio.setSessionFade(1, 0.35);
+      }
       audio.setLevel(ch.id, next / 100, { triggerImmediateChime: true });
       syncChannelUI(ch.id, next);
       saveMix();
@@ -933,7 +1074,7 @@ function initMixer() {
   });
 
   if (hashMix) {
-    saveMix();
+    saveMix({ preserveHash: true });
     showToast('Loaded shared mix');
   }
   updateMixerChrome();
@@ -1348,7 +1489,36 @@ function bindDialogBackdropClose(dialogEl) {
   });
 }
 
+function isTextEntryElement(el) {
+  if (!el) return false;
+  if (el.isContentEditable) return true;
+  const tag = el.tagName;
+  if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  if (tag === 'INPUT') {
+    const type = (el.type || 'text').toLowerCase();
+    return !['range', 'checkbox', 'radio', 'button', 'submit', 'reset'].includes(type);
+  }
+  return false;
+}
+
 function bindEvents() {
+  els.timeDisplay.addEventListener('click', openTimeEditor);
+  els.timeInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      event.stopPropagation();
+      commitTimeEditor({ restoreFocus: true });
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      closeTimeEditor({ restoreFocus: true });
+      renderTimer();
+    }
+  });
+  els.timeInput.addEventListener('blur', () => {
+    if (editingTime) commitTimeEditor();
+  });
+
   els.toggleBtn.addEventListener('click', handleToggle);
   els.resetBtn.addEventListener('click', handleReset);
   els.breathPatternBtn.addEventListener('click', () => {
@@ -1371,11 +1541,13 @@ function bindEvents() {
 
   els.minusMin.addEventListener('click', () => {
     if (deskMode !== 'timer') return;
+    closeTimeEditor();
     timer = adjustMinutes(timer, -1);
     renderTimer();
   });
   els.plusMin.addEventListener('click', () => {
     if (deskMode !== 'timer') return;
+    closeTimeEditor();
     timer = adjustMinutes(timer, 1);
     renderTimer();
   });
@@ -1496,7 +1668,7 @@ function bindEvents() {
 
   els.masterVolume.addEventListener('input', () => {
     const pct = Number(els.masterVolume.value);
-    audio.setSessionFade(1, 0.35);
+    if (!isInActiveSessionFade()) audio.setSessionFade(1, 0.35);
     audio.setMasterVolume(pct / 100);
     setSliderFill(els.masterVolume, pct);
     writeStorage(STORAGE_KEYS.masterVolume, pct);
@@ -1508,18 +1680,25 @@ function bindEvents() {
   els.muteBtn.addEventListener('click', toggleMute);
   els.shareMixBtn.addEventListener('click', copyShareMixLink);
   els.clearMixBtn.addEventListener('click', () => {
-    if (countActiveChannels(getCurrentMixPct()) === 0) return;
+    if (!hasActiveAudio(getCurrentMixPct(), audio.studio)) return;
     applyMix(createEmptyMix(), { startAudio: false });
     for (const ch of CHANNELS) {
       audio.setLevel(ch.id, 0);
     }
+    if (audio.studio.maskMode !== 'off' || audio.studio.binauralMode !== 'off') {
+      audio.setStudio({ maskMode: 'off', binauralMode: 'off' });
+      saveStudio();
+      syncStudioUI();
+    }
+    audio.pause({ fadeSeconds: 0.14 });
     window.history.replaceState(null, '', window.location.pathname);
     updateMixerChrome();
     showToast('Soundscape cleared');
   });
 
   els.resumeAudioBtn.addEventListener('click', () => {
-    audio.setSessionFade(1, 0.4);
+    if (!isInActiveSessionFade()) audio.setSessionFade(1, 0.4);
+    audio.resume({ fadeSeconds: 0.25 });
     audio.ensureContext();
     setTimeout(updateMixerChrome, 60);
     showToast('Soundscape resumed');
@@ -1534,14 +1713,13 @@ function bindEvents() {
   window.addEventListener('hashchange', () => {
     const hashMix = decodeMixHash(window.location.hash);
     if (hashMix) {
-      applyMix(hashMix, { startAudio: audio.isRunning() });
+      applyMix(hashMix, { startAudio: audio.isRunning() && !audio.paused, preserveHash: true });
       showToast('Loaded shared mix');
     }
   });
 
   document.addEventListener('keydown', (event) => {
-    const tag = event.target?.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA') {
+    if (isTextEntryElement(event.target)) {
       if (event.key === 'Escape') {
         if (els.notesDialog.open) {
           els.notesDialog.close();
@@ -1549,6 +1727,10 @@ function bindEvents() {
           event.target.blur();
         }
       }
+      return;
+    }
+
+    if (event.metaKey || event.ctrlKey || event.altKey) {
       return;
     }
 
@@ -1562,6 +1744,12 @@ function bindEvents() {
     }
 
     if (event.code === 'Space') {
+      if (
+        event.target?.tagName === 'INPUT' &&
+        (event.target.type === 'checkbox' || event.target.type === 'radio')
+      ) {
+        return;
+      }
       event.preventDefault();
       handleToggle();
     } else if (event.key === 'r' || event.key === 'R') {
@@ -1606,6 +1794,8 @@ function registerServiceWorker() {
       .catch(() => {});
   }
 }
+
+audio.onStateChange = updateMixerChrome;
 
 buildDialTicks();
 initTheme();

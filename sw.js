@@ -1,4 +1,4 @@
-const CACHE_NAME = 'still-v7';
+const CACHE_NAME = 'still-v8';
 
 const APP_ASSETS = [
   './',

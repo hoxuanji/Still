@@ -12,6 +12,8 @@ export const DEFAULT_DURATIONS = {
 
 export const MIN_MINUTES = 1;
 export const MAX_MINUTES = 120;
+export const MIN_SECONDS = 1;
+export const MAX_SECONDS = MAX_MINUTES * 60;
 
 export function normalizeDurations(raw = {}) {
   const src = raw && typeof raw === 'object' ? raw : {};
@@ -99,6 +101,91 @@ export function adjustMinutes(state, deltaMinutes) {
   const currentMinutes = Math.round(state.durationMs / 60000);
   const nextMinutes = Math.min(MAX_MINUTES, Math.max(MIN_MINUTES, currentMinutes + deltaMinutes));
   const durationMs = nextMinutes * 60 * 1000;
+  return {
+    ...state,
+    durationMs,
+    remainingMs: durationMs,
+    endsAt: null,
+    completedCycle: false,
+  };
+}
+
+export function parseTimeInput(raw) {
+  if (typeof raw !== 'string' && typeof raw !== 'number') return null;
+  const text = String(raw).trim().toLowerCase();
+  if (!text) return null;
+
+  let totalSeconds = null;
+
+  if (text.includes(':')) {
+    const parts = text.split(':').map((p) => p.trim());
+    if (parts.length === 2) {
+      const mins = parts[0] === '' ? 0 : Number(parts[0]);
+      const secs = parts[1] === '' ? 0 : Number(parts[1]);
+      if (
+        Number.isFinite(mins) &&
+        Number.isFinite(secs) &&
+        mins >= 0 &&
+        secs >= 0 &&
+        /^\d*$/.test(parts[0]) &&
+        /^\d+$/.test(parts[1])
+      ) {
+        totalSeconds = mins * 60 + secs;
+      }
+    } else if (parts.length === 3) {
+      const hrs = parts[0] === '' ? 0 : Number(parts[0]);
+      const mins = parts[1] === '' ? 0 : Number(parts[1]);
+      const secs = parts[2] === '' ? 0 : Number(parts[2]);
+      if (
+        Number.isFinite(hrs) &&
+        Number.isFinite(mins) &&
+        Number.isFinite(secs) &&
+        hrs >= 0 &&
+        mins >= 0 &&
+        secs >= 0 &&
+        /^\d*$/.test(parts[0]) &&
+        /^\d+$/.test(parts[1]) &&
+        /^\d+$/.test(parts[2])
+      ) {
+        totalSeconds = hrs * 3600 + mins * 60 + secs;
+      }
+    }
+  } else if (/[hms]/.test(text)) {
+    const unitRe = /^(\d+(?:\.\d+)?\s*h)?\s*(\d+(?:\.\d+)?\s*m)?\s*(\d+(?:\.\d+)?\s*s)?$/;
+    const match = text.match(unitRe);
+    if (match && (match[1] || match[2] || match[3])) {
+      const hrs = match[1] ? parseFloat(match[1]) : 0;
+      const mins = match[2] ? parseFloat(match[2]) : 0;
+      const secs = match[3] ? parseFloat(match[3]) : 0;
+      if (Number.isFinite(hrs) && Number.isFinite(mins) && Number.isFinite(secs)) {
+        totalSeconds = Math.round(hrs * 3600 + mins * 60 + secs);
+      }
+    }
+  } else if (/^\d+(?:\.\d+)?$/.test(text)) {
+    const mins = Number(text);
+    if (Number.isFinite(mins)) {
+      totalSeconds = Math.round(mins * 60);
+    }
+  }
+
+  if (totalSeconds === null || !Number.isFinite(totalSeconds) || totalSeconds <= 0) {
+    return null;
+  }
+
+  const rounded = Math.round(totalSeconds);
+  const clamped = Math.min(MAX_SECONDS, Math.max(MIN_SECONDS, rounded));
+  return {
+    seconds: clamped,
+    clamped: clamped !== rounded,
+  };
+}
+
+export function setDurationSeconds(state, totalSeconds) {
+  if (state.running) return state;
+  const num = Number(totalSeconds);
+  if (!Number.isFinite(num) || num <= 0) return state;
+  const clampedSeconds = Math.min(MAX_SECONDS, Math.max(MIN_SECONDS, Math.round(num)));
+  const durationMs = clampedSeconds * 1000;
   return {
     ...state,
     durationMs,
