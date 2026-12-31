@@ -32,7 +32,8 @@ npm test      # Runs the Node test suite
 | `src/icons.js` | Minimal 1.5px geometric SVG icons |
 | `src/app.js` | UI wiring, persistence, Scratchpad, keyboard shortcuts, and PWA registration |
 | `sw.js` / `manifest.webmanifest` | Network-first offline Service Worker and installable PWA metadata |
-| `server.js` | Hardened zero-dependency static server with public-asset allowlist |
+| `scripts/server.mjs` | Hardened zero-dependency local static server with public-asset allowlist |
+| `scripts/build-static.mjs` | Stages pure static PWA files into `dist/` for CDN deployment |
 
 ## Adding a new procedural soundscape
 

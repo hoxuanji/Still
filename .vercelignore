@@ -1,0 +1,5 @@
+scripts/server.mjs
+scripts/e2e.mjs
+test/
+*.mp4
+.github/

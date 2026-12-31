@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { createStaticServer } from '../server.js';
+import defaultHandler, { createStaticServer } from '../scripts/server.mjs';
+import { buildStaticSite } from '../scripts/build-static.mjs';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -62,7 +64,7 @@ test('static server serves all PWA assets, supports HEAD, and enforces security 
     const rawTraversalStatus = await rawGet(port, '/%2e%2e/package.json');
     assert.equal(rawTraversalStatus, 403);
 
-    const nonPublicRes = await fetch(`${baseUrl}/server.js`);
+    const nonPublicRes = await fetch(`${baseUrl}/scripts/server.mjs`);
     assert.equal(nonPublicRes.status, 404);
 
     const pkgRes = await fetch(`${baseUrl}/package.json`);
@@ -85,5 +87,33 @@ test('static server serves all PWA assets, supports HEAD, and enforces security 
     }
   } finally {
     await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('static build produces pure CDN bundle without server.js and vercel.json disables serverless functions', async () => {
+  assert.equal(typeof defaultHandler, 'function');
+
+  const vercelConfig = JSON.parse(await fs.readFile(path.join(ROOT_DIR, 'vercel.json'), 'utf8'));
+  assert.equal(vercelConfig.framework, null);
+  assert.equal(vercelConfig.buildCommand, 'npm run build');
+  assert.equal(vercelConfig.outputDirectory, 'dist');
+
+  const tmpOut = await fs.mkdtemp(path.join(os.tmpdir(), 'still-dist-'));
+  try {
+    await buildStaticSite(ROOT_DIR, tmpOut);
+    const swSource = await fs.readFile(path.join(ROOT_DIR, 'sw.js'), 'utf8');
+    const match = swSource.match(/const APP_ASSETS = \[([\s\S]*?)\];/);
+    const assetPaths = Array.from(match[1].matchAll(/'([^']+)'/g), (m) => m[1]);
+
+    for (const rel of assetPaths) {
+      const relFile = rel === './' ? 'index.html' : rel.replace(/^\.\//, '');
+      const st = await fs.stat(path.join(tmpOut, relFile));
+      assert.equal(st.isFile(), true, `dist bundle missing ${relFile}`);
+    }
+
+    await assert.rejects(() => fs.stat(path.join(tmpOut, 'server.js')));
+    await assert.rejects(() => fs.stat(path.join(tmpOut, 'package.json')));
+  } finally {
+    await fs.rm(tmpOut, { recursive: true, force: true });
   }
 });

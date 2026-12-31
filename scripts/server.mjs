@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const DEFAULT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.PORT) || 4173;
 const HOST = process.env.HOST || '127.0.0.1';
 
@@ -51,10 +51,10 @@ function isPublicPath(segments) {
   return segments.length >= 2 && PUBLIC_DIRS.has(segments[0]);
 }
 
-export function createStaticServer(rootDir = __dirname) {
+export function createRequestHandler(rootDir = DEFAULT_ROOT) {
   const resolvedRoot = path.resolve(rootDir);
 
-  return http.createServer(async (req, res) => {
+  return async (req, res) => {
     const method = req.method || 'GET';
     if (method !== 'GET' && method !== 'HEAD') {
       res.writeHead(405, { ...SECURITY_HEADERS, 'Content-Type': 'text/plain; charset=utf-8' });
@@ -126,8 +126,14 @@ export function createStaticServer(rootDir = __dirname) {
       res.writeHead(500, { ...SECURITY_HEADERS, 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('Internal Server Error');
     }
-  });
+  };
 }
+
+export function createStaticServer(rootDir = DEFAULT_ROOT) {
+  return http.createServer(createRequestHandler(rootDir));
+}
+
+export default createRequestHandler();
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
