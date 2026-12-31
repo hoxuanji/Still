@@ -29,7 +29,7 @@
     "start": "node scripts/server.mjs",
     "dev": "node scripts/server.mjs",
     "build": "node scripts/build-static.mjs",
-    "check": "node --check scripts/server.mjs scripts/build-static.mjs sw.js src/app.js src/audio.js src/breath.js src/history.js src/icons.js src/mix.js src/sleep.js src/timer.js",
+    "check": "node --check scripts/server.mjs scripts/build-static.mjs sw.js src/analytics.js src/app.js src/audio.js src/breath.js src/history.js src/icons.js src/mix.js src/sleep.js src/timer.js",
     "test": "node --test",
     "test:e2e": "node scripts/e2e.mjs"
   }

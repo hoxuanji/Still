@@ -21,10 +21,11 @@ const MIME_TYPES = {
 
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
-  "script-src 'self'",
+  "script-src 'self' https://va.vercel-scripts.com",
   "style-src 'self'",
   "img-src 'self' data:",
-  "connect-src 'self'",
+  "media-src 'self' blob: data:",
+  "connect-src 'self' https://va.vercel-scripts.com",
   "worker-src 'self'",
   "manifest-src 'self'",
   "object-src 'none'",

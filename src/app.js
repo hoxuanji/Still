@@ -450,13 +450,50 @@ function updateMediaSession() {
         : activeScene
           ? `${activeScene} · Focus`
           : 'Still · Focus Desk';
+      const icon192 = new URL('./assets/icon-192.png', window.location.href).href;
+      const icon512 = new URL('./assets/icon-512.png', window.location.href).href;
       navigator.mediaSession.metadata = new MediaMetadata({
         title,
         artist: isSleep ? 'Still Offline White Noise' : 'Still Soundscape Studio',
         album: isSleep ? 'Nursery Sleep Soundscape' : 'Quiet Focus Desk',
+        artwork: [
+          { src: icon192, sizes: '192x192', type: 'image/png' },
+          { src: icon512, sizes: '512x512', type: 'image/png' },
+        ],
       });
     }
     navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
+
+    // Sync Lock Screen / Android Notification Shade progress with real session duration
+    // (prevents showing the keep-alive WAV's 12s loop bar)
+    if (typeof navigator.mediaSession.setPositionState === 'function') {
+      try {
+        if (isSleep && !sleepTimer.continuous && sleepTimer.durationMs > 0) {
+          const duration = Math.max(1, sleepTimer.durationMs / 1000);
+          const remaining = Math.max(0, Math.min(duration, sleepTimer.remainingMs / 1000));
+          const position = Math.max(0, Math.min(duration, duration - remaining));
+          navigator.mediaSession.setPositionState({
+            duration,
+            playbackRate: sleepTimer.running ? 1 : 0,
+            position,
+          });
+        } else if (!isSleep && deskMode === 'timer' && timer.durationMs > 0) {
+          const duration = Math.max(1, timer.durationMs / 1000);
+          const remaining = Math.max(0, Math.min(duration, timer.remainingMs / 1000));
+          const position = Math.max(0, Math.min(duration, duration - remaining));
+          navigator.mediaSession.setPositionState({
+            duration,
+            playbackRate: timer.running ? 1 : 0,
+            position,
+          });
+        } else {
+          // Continuous "All night" stream or Breathe mode -> hide finite progress bar
+          navigator.mediaSession.setPositionState();
+        }
+      } catch {
+        // Ignore browsers with strict or partial setPositionState support
+      }
+    }
   } catch {
     // Ignore restricted MediaSession implementations
   }
@@ -836,6 +873,7 @@ function isSessionPaused() {
 }
 
 function isInActiveSessionFade() {
+  if (audio.hasHardwareFade) return true;
   if (appMode === 'sleep') {
     return Boolean(
       sleepTimer.running &&
@@ -1193,17 +1231,41 @@ function handleSleepCompletion() {
   updateMediaSession();
 }
 
+function syncScheduledSleepFade() {
+  if (
+    appMode === 'sleep' &&
+    sleepTimer.running &&
+    !sleepTimer.continuous &&
+    sleepTimer.endsAt !== null &&
+    audio.ctx &&
+    !audio.paused
+  ) {
+    const remainingMs = Math.max(0, sleepTimer.endsAt - Date.now());
+    const fadeWindowMs =
+      sleepPrefs.fadeMinutes > 0
+        ? Math.min(sleepPrefs.fadeMinutes * 60000, sleepTimer.durationMs * 0.5)
+        : 0;
+    audio.scheduleSleepFade({ remainingMs, fadeWindowMs });
+  } else {
+    audio.clearScheduledFade({ restoreUnity: false });
+  }
+}
+
 function syncLoop() {
   if (appMode === 'sleep') {
     const { state, finished } = syncSleepTimer(sleepTimer, Date.now());
     sleepTimer = state;
 
-    if (!finished && sleepTimer.running) {
-      const fadeRatio = getSleepFadeRatio(sleepTimer, sleepPrefs.fadeMinutes);
-      if (fadeRatio < 0.999) {
-        audio.setSessionFade(fadeRatio, 0.75);
-      } else if (audio.sessionFadeLevel < 0.99) {
-        audio.setSessionFade(1, 0.55);
+    if (!finished && sleepTimer.running && !audio.hasHardwareFade) {
+      if (!sleepTimer.continuous && sleepTimer.endsAt !== null && audio.ctx && !audio.paused) {
+        syncScheduledSleepFade();
+      } else {
+        const fadeRatio = getSleepFadeRatio(sleepTimer, sleepPrefs.fadeMinutes);
+        if (fadeRatio < 0.999) {
+          audio.setSessionFade(fadeRatio, 0.75);
+        } else if (audio.sessionFadeLevel < 0.99) {
+          audio.setSessionFade(1, 0.55);
+        }
       }
     }
 
@@ -1260,7 +1322,11 @@ function handleToggle() {
       } else if (starting) {
         showToast('Pick a sleep soundscape below');
       }
-      audio.setSessionFade(1, 0.55);
+      if (sleepTimer.continuous) {
+        audio.setSessionFade(1, 0.55);
+      } else {
+        syncScheduledSleepFade();
+      }
       startLoop();
       if (wakeLockWanted) acquireWakeLock({ silent: true });
     } else {
@@ -2334,6 +2400,7 @@ function bindEvents() {
     const idx = SLEEP_FADE_OPTIONS.indexOf(sleepPrefs.fadeMinutes);
     sleepPrefs.fadeMinutes = SLEEP_FADE_OPTIONS[(idx + 1) % SLEEP_FADE_OPTIONS.length];
     saveSleepPrefs();
+    syncScheduledSleepFade();
     syncNurseryUI();
     showToast(
       sleepPrefs.fadeMinutes > 0
@@ -2585,20 +2652,43 @@ function bindEvents() {
     if (!isInActiveSessionFade()) audio.setSessionFade(1, 0.4);
     audio.resume({ fadeSeconds: appMode === 'sleep' && sleepPrefs.babySafe ? 1.4 : 0.25 });
     audio.ensureContext();
+    if (appMode === 'sleep' && sleepTimer.running && !sleepTimer.continuous) {
+      syncScheduledSleepFade();
+    }
     setTimeout(updateMixerChrome, 60);
     showToast('Soundscape resumed');
   });
 
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) {
-      if (appMode === 'sleep') {
-        if (sleepTimer.running) syncLoop();
-        if (wakeLockWanted && !wakeLockSentinel) acquireWakeLock({ silent: true });
-      } else if (timer.running) {
+  const handleForegroundRecovery = () => {
+    if (document.hidden) return;
+    if (appMode === 'sleep') {
+      if (sleepTimer.running) {
         syncLoop();
       }
+      if (sleepTimer.running || (!audio.paused && audio.hasActiveSound())) {
+        audio.recoverIfNeeded();
+        if (sleepTimer.running && !sleepTimer.continuous) {
+          syncScheduledSleepFade();
+        }
+        updateMediaSession();
+      }
+      if (wakeLockWanted && !wakeLockSentinel) {
+        acquireWakeLock({ silent: true });
+      }
+    } else {
+      if (timer.running) {
+        syncLoop();
+      }
+      if (timer.running || (!audio.paused && audio.hasActiveSound())) {
+        audio.recoverIfNeeded();
+        updateMediaSession();
+      }
     }
-  });
+  };
+
+  document.addEventListener('visibilitychange', handleForegroundRecovery);
+  document.addEventListener('resume', handleForegroundRecovery);
+  window.addEventListener('pageshow', handleForegroundRecovery);
 
   window.addEventListener('hashchange', () => {
     const hashSleepMix = decodeSleepMixHash(window.location.hash);
@@ -2725,6 +2815,20 @@ function registerServiceWorker() {
 
 audio.onStateChange = updateMixerChrome;
 audio.onCrySootheChange = syncNurseryUI;
+audio.onExternalPause = () => {
+  if (appMode === 'sleep') {
+    if (sleepTimer.running) handleToggle();
+    else audio.pause({ fadeSeconds: 0.2 });
+  } else if (deskMode === 'breathe') {
+    if (breathRunning) handleToggle();
+  } else if (timer.running) {
+    handleToggle();
+  } else {
+    audio.pause({ fadeSeconds: 0.14 });
+  }
+  updateMixerChrome();
+  updateMediaSession();
+};
 
 buildDialTicks();
 initTheme();

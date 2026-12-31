@@ -341,6 +341,46 @@ const LULLABY_PHRASE_HZ = [
   698.46, 587.33, 523.25, 440.0,
 ];
 
+export function createSilentWavBytes(durationSec = 12, sampleRate = 8000) {
+  const safeRate = Math.max(8000, Math.round(Number(sampleRate) || 8000));
+  const wholeSec = Math.max(1, Math.round(Number(durationSec) || 12));
+  const numSamples = wholeSec * safeRate;
+  const dataSize = numSamples * 2; // 16-bit mono PCM
+  const buffer = new Uint8Array(44 + dataSize);
+  const view = new DataView(buffer.buffer);
+
+  const writeAscii = (offset, text) => {
+    for (let i = 0; i < text.length; i++) {
+      buffer[offset + i] = text.charCodeAt(i);
+    }
+  };
+
+  writeAscii(0, 'RIFF');
+  view.setUint32(4, 36 + dataSize, true);
+  writeAscii(8, 'WAVE');
+  writeAscii(12, 'fmt ');
+  view.setUint32(16, 16, true); // PCM fmt chunk size
+  view.setUint16(20, 1, true); // Linear PCM
+  view.setUint16(22, 1, true); // Mono
+  view.setUint32(24, safeRate, true);
+  view.setUint32(28, safeRate * 2, true); // ByteRate
+  view.setUint16(32, 2, true); // BlockAlign
+  view.setUint16(34, 16, true); // BitsPerSample
+  writeAscii(36, 'data');
+  view.setUint32(40, dataSize, true);
+
+  // Subsonic 1 Hz, 1-LSB (-93 dBFS) zero-DC carrier: physically inaudible on every
+  // speaker/DAC (below 20 Hz and thermal noise floor), yet non-zero so Android Chrome's
+  // AudioPowerMonitor holds AUDIOFOCUS_GAIN + Foreground Media Service overnight.
+  const twoPiOverRate = (2 * Math.PI) / safeRate;
+  for (let i = 0; i < numSamples; i++) {
+    const sample = Math.round(Math.sin(i * twoPiOverRate)); // strictly -1, 0, or +1
+    view.setInt16(44 + i * 2, sample, true);
+  }
+
+  return buffer;
+}
+
 export class SoundscapeEngine {
   constructor() {
     this.ctx = null;
@@ -356,8 +396,16 @@ export class SoundscapeEngine {
     this.muted = false;
     this.paused = false;
     this.onStateChange = null;
+    this.onExternalPause = null;
     this.suspendTimer = null;
     this.chimeEndAtMs = 0;
+    this.keepAliveAudio = null;
+    this.keepAliveUrl = null;
+    this.keepAliveInternalOp = false;
+    this.keepAliveHasPlayed = false;
+    this.wasInterrupted = false;
+    this.hasHardwareFade = false;
+    this.scheduledFade = null;
 
     // Mastering nodes
     this.playbackGain = null;
@@ -423,6 +471,158 @@ export class SoundscapeEngine {
     return Boolean(this.ctx && this.ctx.state === 'running' && !this.paused && !this.muted);
   }
 
+  hasActiveSound() {
+    for (const id of ALL_CHANNEL_IDS) {
+      if ((this.levels[id] || 0) > 0) return true;
+    }
+    return this.studio.maskMode !== 'off' || this.studio.binauralMode !== 'off';
+  }
+
+  #isOfflineContext(ctx = this.ctx) {
+    return Boolean(ctx && typeof ctx.startRendering === 'function');
+  }
+
+  #needsResume(ctx = this.ctx) {
+    return Boolean(ctx && (ctx.state === 'suspended' || ctx.state === 'interrupted'));
+  }
+
+  #configureAudioSession() {
+    try {
+      const nav = globalThis.navigator;
+      if (nav && nav.audioSession && nav.audioSession.type !== 'playback') {
+        nav.audioSession.type = 'playback';
+      }
+    } catch {
+      // Ignore browsers without AudioSession API
+    }
+  }
+
+  #ensureKeepAliveAudio() {
+    if (this.keepAliveAudio) return this.keepAliveAudio;
+    if (this.#isOfflineContext(this.ctx)) return null;
+
+    const AudioCtor = (typeof window !== 'undefined' && window.Audio) || globalThis.Audio;
+    const BlobCtor = (typeof window !== 'undefined' && window.Blob) || globalThis.Blob;
+    const UrlApi = (typeof window !== 'undefined' && window.URL) || globalThis.URL;
+    if (!AudioCtor || !BlobCtor || !UrlApi || typeof UrlApi.createObjectURL !== 'function') {
+      return null;
+    }
+
+    try {
+      const bytes = createSilentWavBytes(12, 8000);
+      const blob = new BlobCtor([bytes], { type: 'audio/wav' });
+      const url = UrlApi.createObjectURL(blob);
+      const el = new AudioCtor(url);
+      el.loop = true;
+      el.preload = 'auto';
+      el.muted = false;
+      el.volume = 1;
+      if ('playsInline' in el) el.playsInline = true;
+      if (typeof el.setAttribute === 'function') {
+        el.setAttribute('playsinline', '');
+        el.setAttribute('webkit-playsinline', '');
+      }
+      if (typeof el.addEventListener === 'function') {
+        el.addEventListener('playing', () => {
+          this.keepAliveHasPlayed = true;
+        });
+        el.addEventListener('play', () => {
+          if (!this.keepAliveInternalOp && !this.paused && !this.muted) {
+            this.recoverIfNeeded();
+          }
+        });
+        el.addEventListener('pause', () => {
+          if (
+            !this.keepAliveInternalOp &&
+            this.keepAliveHasPlayed &&
+            !this.paused &&
+            this.ctx?.state !== 'interrupted'
+          ) {
+            if (typeof this.onExternalPause === 'function') {
+              this.onExternalPause();
+            } else {
+              this.pause({ fadeSeconds: 0.14 });
+            }
+          }
+        });
+      }
+      this.keepAliveUrl = url;
+      this.keepAliveAudio = el;
+      return el;
+    } catch {
+      return null;
+    }
+  }
+
+  #startKeepAlive() {
+    if (this.paused || this.muted || this.#isOfflineContext(this.ctx)) return;
+    this.#configureAudioSession();
+    const el = this.#ensureKeepAliveAudio();
+    if (!el || typeof el.play !== 'function') return;
+    if (el.paused === false) return;
+    this.keepAliveInternalOp = true;
+    try {
+      const res = el.play();
+      if (res && typeof res.catch === 'function') {
+        res.catch(() => {});
+      }
+    } catch {
+      // Ignore autoplay or restricted media playback errors
+    } finally {
+      this.keepAliveInternalOp = false;
+    }
+  }
+
+  #stopKeepAlive() {
+    if (!this.keepAliveAudio) return;
+    this.keepAliveInternalOp = true;
+    try {
+      if (typeof this.keepAliveAudio.pause === 'function') {
+        this.keepAliveAudio.pause();
+      }
+    } catch {
+      // Ignore pause errors
+    } finally {
+      this.keepAliveInternalOp = false;
+    }
+  }
+
+  #releaseKeepAlive() {
+    this.#stopKeepAlive();
+    this.keepAliveHasPlayed = false;
+    if (this.keepAliveAudio) {
+      try {
+        this.keepAliveAudio.src = '';
+      } catch {
+        // Ignore
+      }
+      this.keepAliveAudio = null;
+    }
+    if (this.keepAliveUrl) {
+      const UrlApi = (typeof window !== 'undefined' && window.URL) || globalThis.URL;
+      try {
+        if (UrlApi && typeof UrlApi.revokeObjectURL === 'function') {
+          UrlApi.revokeObjectURL(this.keepAliveUrl);
+        }
+      } catch {
+        // Ignore
+      }
+      this.keepAliveUrl = null;
+    }
+  }
+
+  recoverIfNeeded() {
+    if (!this.ctx || this.paused || this.muted || !this.hasActiveSound()) {
+      return false;
+    }
+    this.#configureAudioSession();
+    if (this.#needsResume(this.ctx)) {
+      this.ctx.resume().catch(() => {});
+    }
+    this.#startKeepAlive();
+    return true;
+  }
+
   #notifyStateChange() {
     if (typeof this.onStateChange === 'function') {
       this.onStateChange();
@@ -464,7 +664,10 @@ export class SoundscapeEngine {
 
   pause({ fadeSeconds = 0.12, suspendDelayMs = 220, keepChime = false } = {}) {
     this.paused = true;
+    this.wasInterrupted = false;
+    this.clearScheduledFade();
     this.#clearSuspendTimer();
+    this.#stopKeepAlive();
     if (this.ctx && this.playbackGain) {
       const now = this.ctx.currentTime;
       this.#rampParam(this.playbackGain.gain, 0, Math.max(0.015, fadeSeconds / 4), now);
@@ -476,10 +679,15 @@ export class SoundscapeEngine {
 
   resume({ fadeSeconds = 0.22, fromZero = false } = {}) {
     this.paused = false;
+    this.wasInterrupted = false;
     this.#clearSuspendTimer();
+    this.#configureAudioSession();
     if (this.ctx) {
-      if (this.ctx.state === 'suspended') {
+      if (this.#needsResume(this.ctx)) {
         this.ctx.resume().catch(() => {});
+      }
+      if (!this.muted) {
+        this.#startKeepAlive();
       }
       for (const id of ALL_CHANNEL_IDS) {
         this.#applyChannelGain(id, this.levels[id] || 0, 0.08);
@@ -502,7 +710,9 @@ export class SoundscapeEngine {
 
   softStart(fadeSeconds = 3.6) {
     this.paused = false;
+    this.wasInterrupted = false;
     this.#clearSuspendTimer();
+    this.#configureAudioSession();
     const ctx = this.ensureContext();
     if (ctx) {
       for (const id of ALL_CHANNEL_IDS) {
@@ -523,9 +733,15 @@ export class SoundscapeEngine {
   }
 
   ensureContext({ allowWhilePaused = false } = {}) {
+    if (!this.paused || allowWhilePaused) {
+      this.#configureAudioSession();
+    }
     if (this.ctx) {
-      if (this.ctx.state === 'suspended' && (!this.paused || allowWhilePaused)) {
+      if (this.#needsResume(this.ctx) && (!this.paused || allowWhilePaused)) {
         this.ctx.resume().catch(() => {});
+      }
+      if (!this.paused && !this.muted) {
+        this.#startKeepAlive();
       }
       return this.ctx;
     }
@@ -533,11 +749,29 @@ export class SoundscapeEngine {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return null;
 
-    const ctx = new AudioCtx();
-    if (typeof ctx.addEventListener === 'function') {
-      ctx.addEventListener('statechange', () => this.#notifyStateChange());
+    // Prefer 'playback' latencyHint for power-efficient, glitch-free overnight Android/iOS playback
+    let ctx;
+    try {
+      ctx = new AudioCtx({ latencyHint: 'playback' });
+    } catch {
+      ctx = new AudioCtx();
     }
-    if (ctx.state === 'suspended') {
+    if (typeof ctx.addEventListener === 'function') {
+      ctx.addEventListener('statechange', () => {
+        if (ctx.state === 'interrupted' && !this.paused) {
+          this.wasInterrupted = true;
+        } else if (ctx.state === 'suspended' && this.wasInterrupted && !this.paused) {
+          this.wasInterrupted = false;
+          this.#configureAudioSession();
+          ctx.resume().catch(() => {});
+          if (!this.muted) this.#startKeepAlive();
+        } else if (ctx.state === 'running') {
+          this.wasInterrupted = false;
+        }
+        this.#notifyStateChange();
+      });
+    }
+    if (this.#needsResume(ctx) && (!this.paused || allowWhilePaused)) {
       ctx.resume().catch(() => {});
     }
 
@@ -743,6 +977,9 @@ export class SoundscapeEngine {
     this.#scheduleChimeLoop();
     if (this.levels.lullaby > 0.01) {
       this.#scheduleLullabyLoop();
+    }
+    if (!this.paused && !this.muted) {
+      this.#startKeepAlive();
     }
 
     return ctx;
@@ -2028,10 +2265,101 @@ export class SoundscapeEngine {
   }
 
   setSessionFade(level, rampSeconds = 0.6) {
+    this.hasHardwareFade = false;
+    this.scheduledFade = null;
     this.sessionFadeLevel = Math.max(0, Math.min(1, Number(level)));
     if (!this.ctx || !this.sessionFadeGain) return;
     const now = this.ctx.currentTime;
     this.#rampParam(this.sessionFadeGain.gain, this.sessionFadeLevel, Math.max(0.03, rampSeconds / 3), now);
+  }
+
+  scheduleSleepFade({ remainingMs, fadeWindowMs = 0 } = {}) {
+    if (!this.ctx || !this.sessionFadeGain) return false;
+    const remSec = Math.max(0, Number(remainingMs) / 1000);
+    if (!Number.isFinite(remSec) || remSec <= 0) {
+      this.setSessionFade(0, 0.15);
+      return true;
+    }
+
+    const fadeSec = Math.max(0, Math.min(remSec, Number(fadeWindowMs) / 1000));
+    const now = this.ctx.currentTime;
+    const endSec = now + remSec;
+    const fadeStartSec = Math.max(now, endSec - fadeSec);
+    const param = this.sessionFadeGain.gain;
+
+    if (typeof param.cancelAndHoldAtTime === 'function') {
+      try {
+        param.cancelAndHoldAtTime(now);
+      } catch {
+        param.cancelScheduledValues(now);
+        param.setValueAtTime(param.value, now);
+      }
+    } else {
+      param.cancelScheduledValues(now);
+      param.setValueAtTime(param.value, now);
+    }
+
+    if (fadeSec > 0.05) {
+      const alreadyInFade = fadeStartSec <= now + 0.02;
+      const startVal = alreadyInFade
+        ? 0.5 * (1 + Math.cos(Math.PI * Math.max(0, Math.min(1, 1 - remSec / fadeSec))))
+        : 1;
+      if (!alreadyInFade) {
+        param.setValueAtTime(1, now);
+        param.setValueAtTime(1, fadeStartSec);
+      } else {
+        param.setValueAtTime(startVal, now);
+      }
+
+      const steps = 16;
+      const spanSec = endSec - fadeStartSec;
+      for (let i = 1; i <= steps; i++) {
+        const frac = i / steps;
+        const tAt = fadeStartSec + spanSec * frac;
+        const val = i === steps ? 0 : startVal * 0.5 * (1 + Math.cos(Math.PI * frac));
+        param.linearRampToValueAtTime(val, tAt);
+      }
+    } else {
+      const clickFreeStart = Math.max(now, endSec - 0.12);
+      param.setValueAtTime(1, now);
+      if (clickFreeStart > now + 0.01) {
+        param.setValueAtTime(1, clickFreeStart);
+      }
+      param.linearRampToValueAtTime(0, endSec);
+    }
+
+    this.hasHardwareFade = true;
+    this.scheduledFade = {
+      endsAtMs: Date.now() + remSec * 1000,
+      fadeWindowMs: fadeSec * 1000,
+    };
+    return true;
+  }
+
+  clearScheduledFade({ restoreUnity = false, rampSeconds = 0.25 } = {}) {
+    this.hasHardwareFade = false;
+    this.scheduledFade = null;
+    if (!this.ctx || !this.sessionFadeGain) {
+      if (restoreUnity) this.sessionFadeLevel = 1;
+      return;
+    }
+    const now = this.ctx.currentTime;
+    const param = this.sessionFadeGain.gain;
+    if (typeof param.cancelAndHoldAtTime === 'function') {
+      try {
+        param.cancelAndHoldAtTime(now);
+      } catch {
+        param.cancelScheduledValues(now);
+        param.setValueAtTime(param.value, now);
+      }
+    } else {
+      param.cancelScheduledValues(now);
+      param.setValueAtTime(param.value, now);
+    }
+    if (restoreUnity) {
+      this.sessionFadeLevel = 1;
+      this.#rampParam(param, 1, Math.max(0.03, rampSeconds / 3), now);
+    }
   }
 
   setBabySafeMode(enabled) {
@@ -2322,7 +2650,9 @@ export class SoundscapeEngine {
       clearInterval(this.driftTimer);
       this.driftTimer = null;
     }
+    this.clearScheduledFade();
     this.#clearSuspendTimer();
+    this.#releaseKeepAlive();
     this.stopAdaptiveMask();
     this.stopCrySoothe();
   }
@@ -2336,6 +2666,11 @@ export class SoundscapeEngine {
 
   setMuted(muted) {
     this.muted = Boolean(muted);
+    if (this.muted) {
+      this.#stopKeepAlive();
+    } else if (!this.paused && this.ctx && this.hasActiveSound()) {
+      this.#startKeepAlive();
+    }
     if (!this.ctx || !this.masterGain) return;
     const now = this.ctx.currentTime;
     this.#rampParam(this.masterGain.gain, this.muted ? 0 : this.masterVolume, 0.05, now);

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'still-v10';
+const CACHE_NAME = 'still-v11';
 
 const APP_ASSETS = [
   './',
@@ -11,6 +11,7 @@ const APP_ASSETS = [
   './assets/icon-192.png',
   './assets/icon-512.png',
   './assets/og-card.svg',
+  './src/analytics.js',
   './src/app.js',
   './src/audio.js',
   './src/breath.js',
@@ -40,6 +41,8 @@ self.addEventListener('activate', (event) => {
 // Network-first with offline cache fallback so UI updates appear immediately
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
+  const url = new URL(event.request.url);
+  if (url.pathname.startsWith('/_vercel/')) return;
 
   event.respondWith(
     fetch(event.request)

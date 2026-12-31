@@ -35,6 +35,7 @@ test('static server serves all PWA assets, supports HEAD, and enforces security 
     const csp = htmlRes.headers.get('content-security-policy') || '';
     assert.match(csp, /default-src 'self'/);
     assert.match(csp, /script-src 'self'/);
+    assert.match(csp, /media-src 'self' blob: data:/);
     assert.match(csp, /object-src 'none'/);
     assert.match(csp, /frame-ancestors 'self'/);
     assert.doesNotMatch(csp, /unsafe-inline|unsafe-eval/);

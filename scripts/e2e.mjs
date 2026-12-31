@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { createStaticServer } from './server.mjs';
+import { createRequestHandler } from './server.mjs';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(import.meta.url);
@@ -537,7 +538,15 @@ async function runSuite(engineName, browserType, baseUrl) {
   }
 }
 
-const server = createStaticServer(ROOT_DIR);
+const baseHandler = createRequestHandler(ROOT_DIR);
+const server = http.createServer((req, res) => {
+  if ((req.url || '').split('?')[0] === '/_vercel/insights/script.js') {
+    res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' });
+    res.end('');
+    return;
+  }
+  return baseHandler(req, res);
+});
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const { port } = server.address();
 const baseUrl = `http://127.0.0.1:${port}`;

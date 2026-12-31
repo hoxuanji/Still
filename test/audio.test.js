@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SoundscapeEngine } from '../src/audio.js';
+import { SoundscapeEngine, createSilentWavBytes } from '../src/audio.js';
 import { CHANNEL_IDS, SLEEP_CHANNEL_IDS } from '../src/mix.js';
 
 function createMockAudioParam(initial = 0) {
@@ -63,6 +63,10 @@ function installMockAudioContext() {
     async resume() {
       this.resumeCalls++;
       this.state = 'running';
+      this.#emit('statechange');
+    }
+    simulateState(nextState) {
+      this.state = nextState;
       this.#emit('statechange');
     }
     createBuffer(channels, length, sampleRate) {
@@ -342,6 +346,217 @@ test('tuning channels and studio while paused keeps AudioContext suspended and a
     assert.equal(engine.playbackGain.gain.value, 1);
     assert.equal(engine.channels.rain.gain.gain.value, 0);
     assert.ok(engine.channels.womb.gain.gain.value > 0.1, 'Expected tuned womb channel gain applied on resume');
+  } finally {
+    cleanupEngine(engine);
+    mock.restore();
+  }
+});
+
+test('createSilentWavBytes generates a valid 16-bit mono PCM WAV with subsonic 1-LSB zero-DC carrier', () => {
+  const wav = createSilentWavBytes(2, 8000);
+  const ascii = (start, len) => String.fromCharCode(...wav.subarray(start, start + len));
+  const view = new DataView(wav.buffer);
+
+  assert.equal(ascii(0, 4), 'RIFF');
+  assert.equal(ascii(8, 4), 'WAVE');
+  assert.equal(ascii(12, 4), 'fmt ');
+  assert.equal(ascii(36, 4), 'data');
+  assert.equal(view.getUint16(20, true), 1); // PCM
+  assert.equal(view.getUint16(22, true), 1); // Mono
+  assert.equal(view.getUint32(24, true), 8000); // Sample rate
+  assert.equal(view.getUint16(34, true), 16); // 16-bit
+  assert.equal(view.getUint32(40, true), 2 * 8000 * 2);
+  assert.equal(wav.length, 44 + 2 * 8000 * 2);
+
+  // Every sample must stay within ±1 LSB (-90 dBFS, physically inaudible), non-zero RMS for Android Chrome
+  // AudioPowerMonitor, and zero DC offset across integer cycles
+  let sum = 0;
+  let nonZero = 0;
+  for (let i = 0; i < 2 * 8000; i++) {
+    const sample = view.getInt16(44 + i * 2, true);
+    assert.ok(sample >= -1 && sample <= 1, `Expected sub-audible ±1 LSB sample, got ${sample}`);
+    sum += sample;
+    if (sample !== 0) nonZero++;
+  }
+  assert.ok(nonZero > 0, 'Expected non-zero 1-LSB carrier so Android Chrome recognizes active media session');
+  assert.ok(Math.abs(sum) <= 2, `Expected zero DC offset, got sum=${sum}`);
+});
+
+test('iOS & Android lock-screen hardening configures playback AudioContext, audioSession, media anchor, and OS pause sync', () => {
+  const mock = installMockAudioContext();
+  const audioInstances = [];
+  const revokedUrls = [];
+  let urlCounter = 0;
+
+  class MockAudioElement {
+    constructor(src) {
+      this.src = src;
+      this.loop = false;
+      this.preload = '';
+      this.muted = false;
+      this.volume = 1;
+      this.playsInline = false;
+      this.paused = true;
+      this.attrs = {};
+      this.listeners = new Map();
+      this.playCalls = 0;
+      this.pauseCalls = 0;
+      audioInstances.push(this);
+    }
+    setAttribute(k, v) {
+      this.attrs[k] = v;
+    }
+    addEventListener(type, fn) {
+      const list = this.listeners.get(type) || [];
+      list.push(fn);
+      this.listeners.set(type, list);
+    }
+    emit(type) {
+      for (const fn of this.listeners.get(type) || []) fn();
+    }
+    play() {
+      this.playCalls++;
+      this.paused = false;
+      this.emit('playing');
+      return Promise.resolve();
+    }
+    pause() {
+      this.pauseCalls++;
+      this.paused = true;
+      this.emit('pause');
+    }
+  }
+
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const mockAudioSession = { type: 'ambient' };
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { audioSession: mockAudioSession },
+  });
+
+  globalThis.window.Audio = MockAudioElement;
+  globalThis.window.Blob = class MockBlob {
+    constructor(parts, opts) {
+      this.parts = parts;
+      this.type = opts?.type || '';
+    }
+  };
+  globalThis.window.URL = {
+    createObjectURL: () => `blob:still-silent-${++urlCounter}`,
+    revokeObjectURL: (u) => revokedUrls.push(u),
+  };
+
+  let externalPauseCount = 0;
+  const engine = new SoundscapeEngine();
+  engine.onExternalPause = () => {
+    externalPauseCount++;
+    engine.pause({ fadeSeconds: 0.05, suspendDelayMs: 500 });
+  };
+  try {
+    engine.setBabySafeMode(true);
+    engine.setLevel('womb', 0.6);
+    engine.softStart(3.6);
+
+    assert.equal(mockAudioSession.type, 'playback');
+    assert.equal(audioInstances.length, 1);
+    const keepAlive = audioInstances[0];
+    assert.equal(keepAlive.loop, true);
+    assert.equal(keepAlive.muted, false);
+    assert.equal(keepAlive.volume, 1);
+    assert.equal(keepAlive.playsInline, true);
+    assert.equal(keepAlive.attrs.playsinline, '');
+    assert.equal(keepAlive.paused, false);
+    assert.ok(keepAlive.playCalls >= 1);
+
+    // Programmatic pause stops keep-alive anchor without firing onExternalPause
+    engine.pause({ fadeSeconds: 0.05, suspendDelayMs: 500 });
+    assert.equal(keepAlive.paused, true);
+    assert.equal(externalPauseCount, 0);
+
+    // Tuning while paused does NOT restart keep-alive anchor
+    const playsBeforeTune = keepAlive.playCalls;
+    engine.setLevel('pink', 0.4);
+    assert.equal(keepAlive.paused, true);
+    assert.equal(keepAlive.playCalls, playsBeforeTune);
+
+    // Resume restarts keep-alive anchor
+    engine.resume({ fadeSeconds: 0.05 });
+    assert.equal(keepAlive.paused, false);
+    assert.ok(keepAlive.playCalls > playsBeforeTune);
+
+    // External OS pause (Android Notification Shade pause / Bluetooth headphone disconnect) syncs cleanly
+    keepAlive.paused = true;
+    keepAlive.emit('pause');
+    assert.equal(externalPauseCount, 1);
+    assert.equal(engine.paused, true);
+
+    // Resume again for iOS interruption recovery test
+    engine.resume({ fadeSeconds: 0.05 });
+    const resumesBefore = engine.ctx.resumeCalls;
+    engine.ctx.simulateState('interrupted');
+    assert.equal(engine.wasInterrupted, true);
+    // OS pause during 'interrupted' state must NOT trigger user external pause
+    keepAlive.paused = true;
+    keepAlive.emit('pause');
+    assert.equal(externalPauseCount, 1);
+
+    engine.ctx.simulateState('suspended');
+    assert.ok(engine.ctx.resumeCalls > resumesBefore, 'Expected automatic resume after iOS interruption ends');
+    assert.equal(engine.ctx.state, 'running');
+
+    // Explicit foreground recovery from interrupted state works cleanly
+    engine.ctx.simulateState('interrupted');
+    assert.equal(engine.recoverIfNeeded(), true);
+    assert.equal(engine.ctx.state, 'running');
+
+    // Dispose pauses anchor and revokes Blob URL
+    engine.dispose();
+    assert.equal(keepAlive.paused, true);
+    assert.deepEqual(revokedUrls, ['blob:still-silent-1']);
+  } finally {
+    cleanupEngine(engine);
+    mock.restore();
+    if (prevNavDesc) {
+      Object.defineProperty(globalThis, 'navigator', prevNavDesc);
+    } else {
+      delete globalThis.navigator;
+    }
+  }
+});
+
+test('scheduleSleepFade pre-schedules exact cosine AudioParam fade-out on Web Audio thread', () => {
+  const mock = installMockAudioContext();
+  const engine = new SoundscapeEngine();
+  try {
+    engine.setLevel('womb', 0.5);
+    engine.ctx.currentTime = 10;
+
+    // 10m timer with 3m silent fade-out
+    const ok = engine.scheduleSleepFade({ remainingMs: 600_000, fadeWindowMs: 180_000 });
+    assert.equal(ok, true);
+    assert.equal(engine.hasHardwareFade, true);
+
+    const ops = engine.sessionFadeGain.gain.ops;
+    const holdsAtStart = ops.filter((o) => o.op === 'setValue' && o.val === 1);
+    assert.ok(holdsAtStart.some((o) => Math.abs(o.t - 430) < 0.01), 'Expected unity hold until fade start (10 + 420s)');
+
+    const ramps = ops.filter((o) => o.op === 'linearRamp');
+    assert.equal(ramps.length, 16);
+    assert.ok(ramps[0].val < 1 && ramps[0].val > 0.9, 'Expected smooth cosine entry');
+    assert.ok(Math.abs(ramps[7].val - 0.5) < 0.01, 'Expected midpoint around 0.5');
+    assert.equal(ramps[15].val, 0, 'Expected exact silence (0.0) at scheduled completion');
+    assert.ok(Math.abs(ramps[15].t - 610) < 0.01, 'Expected completion at currentTime + 600s');
+
+    // Clearing restores unity cleanly
+    engine.clearScheduledFade({ restoreUnity: true, rampSeconds: 0.2 });
+    assert.equal(engine.hasHardwareFade, false);
+    assert.equal(engine.sessionFadeGain.gain.value, 1);
+
+    // Fade disabled (0ms) still schedules click-free 120ms end taper
+    engine.ctx.currentTime = 20;
+    engine.scheduleSleepFade({ remainingMs: 60_000, fadeWindowMs: 0 });
+    const noFadeOps = engine.sessionFadeGain.gain.ops.slice(-4);
+    assert.ok(noFadeOps.some((o) => o.op === 'linearRamp' && o.val === 0 && Math.abs(o.t - 80) < 0.01));
   } finally {
     cleanupEngine(engine);
     mock.restore();

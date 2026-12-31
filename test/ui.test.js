@@ -52,6 +52,8 @@ test('index.html enforces strict CSP with zero inline scripts or event handlers'
   assert.match(html, /http-equiv="Content-Security-Policy"/);
   assert.match(html, /default-src 'self'/);
   assert.match(html, /script-src 'self'/);
+  assert.match(html, /media-src 'self' blob: data:/);
+  assert.doesNotMatch(html, /<script(?![^>]*\bsrc=)[^>]*>/i); // zero inline <script> blocks
   assert.doesNotMatch(html, /frame-ancestors/); // meta CSP must not contain frame-ancestors
   assert.doesNotMatch(html, /\son[a-z]+\s*=/i); // zero inline event handlers
 });
