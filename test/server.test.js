@@ -40,7 +40,7 @@ test('static server serves all PWA assets, supports HEAD, and enforces security 
     assert.match(permPolicy, /microphone=\(self\)/);
     assert.match(permPolicy, /camera=\(\)/);
     const html = await htmlRes.text();
-    assert.match(html, /Still — Quiet Focus Desk/);
+    assert.match(html, /Still — Quiet Focus &amp; Infant Sleep Studio/);
 
     const manifestRes = await fetch(`${baseUrl}/manifest.webmanifest`);
     assert.equal(manifestRes.status, 200);

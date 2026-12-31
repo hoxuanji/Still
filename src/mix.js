@@ -9,7 +9,21 @@ export const CHANNELS = [
   { id: 'chimes', label: 'Chimes', hint: 'Delicate pentatonic bells', defaultPct: 32 },
 ];
 
+export const SLEEP_CHANNELS = [
+  { id: 'white', label: 'White', hint: 'Silky broadband sleep static', defaultPct: 45 },
+  { id: 'pink', label: 'Pink', hint: 'Warm 1/f nursery blanket', defaultPct: 50 },
+  { id: 'womb', label: 'Womb', hint: 'Muffled uterine whoosh', defaultPct: 55 },
+  { id: 'heartbeat', label: 'Heart', hint: 'Gentle 68 BPM maternal lub-dub', defaultPct: 38 },
+  { id: 'shush', label: 'Shush', hint: 'Rhythmic parent shhh cadence', defaultPct: 46 },
+  { id: 'fan', label: 'Fan', hint: 'Steady bedroom box fan airflow', defaultPct: 44 },
+  { id: 'car', label: 'Car Ride', hint: 'Smooth night cabin road hum', defaultPct: 48 },
+  { id: 'lullaby', label: 'Lullaby', hint: 'Soft celesta cradle melody', defaultPct: 32 },
+];
+
 export const CHANNEL_IDS = CHANNELS.map((c) => c.id);
+export const SLEEP_CHANNEL_IDS = SLEEP_CHANNELS.map((c) => c.id);
+export const ALL_CHANNELS = [...CHANNELS, ...SLEEP_CHANNELS];
+export const ALL_CHANNEL_IDS = ALL_CHANNELS.map((c) => c.id);
 
 export const SCENES = [
   {
@@ -33,6 +47,46 @@ export const SCENES = [
     mix: { brown: 52, drone: 28, wind: 14 },
   },
 ];
+
+export const SLEEP_SCENES = [
+  {
+    id: 'newborn-womb',
+    label: 'Womb & heart',
+    mix: { womb: 56, heartbeat: 38, shush: 20 },
+  },
+  {
+    id: 'colic-shush',
+    label: 'Shush & calm',
+    mix: { shush: 54, pink: 40, womb: 22 },
+  },
+  {
+    id: 'soft-white',
+    label: 'Soft white',
+    mix: { white: 48, pink: 26, fan: 22 },
+  },
+  {
+    id: 'night-drive',
+    label: 'Night drive',
+    mix: { car: 58, pink: 26, womb: 16 },
+  },
+  {
+    id: 'cradle-lullaby',
+    label: 'Lullaby',
+    mix: { lullaby: 36, pink: 34, heartbeat: 22 },
+  },
+];
+
+export function getChannelsForMode(mode = 'focus') {
+  return mode === 'sleep' ? SLEEP_CHANNELS : CHANNELS;
+}
+
+export function getChannelIdsForMode(mode = 'focus') {
+  return mode === 'sleep' ? SLEEP_CHANNEL_IDS : CHANNEL_IDS;
+}
+
+export function getScenesForMode(mode = 'focus') {
+  return mode === 'sleep' ? SLEEP_SCENES : SCENES;
+}
 
 export const EQ_PRESETS = [
   { id: 'flat', label: 'Flat', eqLow: 0, eqMid: 0, eqHigh: 0 },
@@ -119,18 +173,18 @@ export function isStudioModified(studio) {
   );
 }
 
-export function createEmptyMix() {
+export function createEmptyMix(ids = CHANNEL_IDS) {
   const mix = {};
-  for (const id of CHANNEL_IDS) {
+  for (const id of ids) {
     mix[id] = 0;
   }
   return mix;
 }
 
-export function normalizeMix(partial = {}) {
-  const out = createEmptyMix();
+export function normalizeMix(partial = {}, ids = CHANNEL_IDS) {
+  const out = createEmptyMix(ids);
   if (!partial || typeof partial !== 'object') return out;
-  for (const id of CHANNEL_IDS) {
+  for (const id of ids) {
     const raw = Number(partial[id]);
     if (Number.isFinite(raw)) {
       out[id] = Math.max(0, Math.min(100, Math.round(raw)));
@@ -139,37 +193,39 @@ export function normalizeMix(partial = {}) {
   return out;
 }
 
-export function hasActiveAudio(mix, studio = null) {
-  const anyChannel = CHANNEL_IDS.some((id) => (Number(mix?.[id]) || 0) > 0);
+export function hasActiveAudio(mix, studio = null, ids = CHANNEL_IDS) {
+  const anyChannel = ids.some((id) => (Number(mix?.[id]) || 0) > 0);
   if (anyChannel) return true;
   if (!studio) return false;
   const s = normalizeStudio(studio);
   return (s.maskMode !== 'off' && s.maskLevel > 0) || (s.binauralMode !== 'off' && s.binauralLevel > 0);
 }
 
-export function countActiveChannels(mix) {
-  return CHANNEL_IDS.reduce((acc, id) => acc + ((Number(mix?.[id]) || 0) > 0 ? 1 : 0), 0);
+export function countActiveChannels(mix, ids = CHANNEL_IDS) {
+  return ids.reduce((acc, id) => acc + ((Number(mix?.[id]) || 0) > 0 ? 1 : 0), 0);
 }
 
-export function encodeMixHash(mix) {
-  const normalized = normalizeMix(mix);
-  const parts = CHANNEL_IDS.filter((id) => normalized[id] > 0).map((id) => `${id}:${normalized[id]}`);
-  return parts.length > 0 ? `#mix=${parts.join(',')}` : '';
+export function encodeMixHash(mix, mode = 'focus') {
+  const ids = getChannelIdsForMode(mode);
+  const prefix = mode === 'sleep' ? '#sleep=' : '#mix=';
+  const normalized = normalizeMix(mix, ids);
+  const parts = ids.filter((id) => normalized[id] > 0).map((id) => `${id}:${normalized[id]}`);
+  return parts.length > 0 ? `${prefix}${parts.join(',')}` : '';
 }
 
-export function decodeMixHash(hash) {
+function decodeHashWithPrefix(hash, prefix, ids) {
   if (typeof hash !== 'string') return null;
   const cleaned = hash.replace(/^#/, '');
-  if (!cleaned.startsWith('mix=')) return null;
-  const body = cleaned.slice(4).split('&')[0];
+  if (!cleaned.startsWith(prefix)) return null;
+  const body = cleaned.slice(prefix.length).split('&')[0];
   if (!body) return null;
 
-  const mix = createEmptyMix();
+  const mix = createEmptyMix(ids);
   let parsedAny = false;
   for (const token of body.split(',')) {
     const [rawId, rawVal] = token.split(':');
     const id = rawId?.trim();
-    if (!CHANNEL_IDS.includes(id)) continue;
+    if (!ids.includes(id)) continue;
     const val = Number(rawVal);
     if (!Number.isFinite(val)) continue;
     mix[id] = Math.max(0, Math.min(100, Math.round(val)));
@@ -179,14 +235,22 @@ export function decodeMixHash(hash) {
   return parsedAny ? mix : null;
 }
 
-export function sanitizeCustomScenes(raw) {
+export function decodeMixHash(hash) {
+  return decodeHashWithPrefix(hash, 'mix=', CHANNEL_IDS);
+}
+
+export function decodeSleepMixHash(hash) {
+  return decodeHashWithPrefix(hash, 'sleep=', SLEEP_CHANNEL_IDS);
+}
+
+export function sanitizeCustomScenes(raw, ids = CHANNEL_IDS) {
   if (!Array.isArray(raw)) return [];
   return raw
     .filter((item) => item && typeof item === 'object' && typeof item.label === 'string')
     .map((item, idx) => ({
       id: typeof item.id === 'string' ? item.id : `custom-${idx}`,
       label: item.label.trim().slice(0, 22) || `Mix ${idx + 1}`,
-      mix: normalizeMix(item.mix),
+      mix: normalizeMix(item.mix, ids),
     }))
     .slice(0, 4);
 }

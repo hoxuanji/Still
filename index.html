@@ -1,58 +1,89 @@
 <!doctype html>
-<html lang="en" data-theme="twilight">
+<html lang="en" data-theme="twilight" data-app-mode="focus">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Still" />
     <meta
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'"
     />
-    <title>Still — Quiet Focus Desk</title>
+    <title>Still — Quiet Focus &amp; Infant Sleep Studio</title>
     <meta
       name="description"
-      content="A minimal, offline-first focus timer and audiophile procedural Web Audio soundscape studio. Zero dependencies, zero tracking."
+      content="A minimal, offline-first focus timer and procedural Web Audio white noise &amp; infant sleep soundscape studio. Zero ads, zero dependencies, zero tracking."
     />
     <meta name="theme-color" content="#171622" id="meta-theme-color" />
-    <meta property="og:title" content="Still — Quiet Focus Desk" />
+    <meta property="og:title" content="Still — Quiet Focus &amp; Infant Sleep Studio" />
     <meta
       property="og:description"
-      content="Minimal focus dial with 8 mastering-grade procedural Web Audio soundscapes, 3-band EQ, convolution space, and psychoacoustic noise masking."
+      content="Minimal focus dial &amp; newborn white noise studio with 16 procedural Web Audio soundscapes, Baby-Safe audio guard, overnight continuous playback, and offline PWA support."
     />
     <meta property="og:type" content="website" />
     <meta property="og:image" content="./assets/og-card.svg" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />
-    <link rel="apple-touch-icon" href="./assets/icon.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./assets/apple-touch-icon.png" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
     <main class="shell">
       <header class="topbar">
-        <div class="brand">
-          <svg class="brand-mark" id="brand-mark" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <defs>
-              <linearGradient id="brand-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stop-color="var(--accent-a)" />
-                <stop offset="100%" stop-color="var(--accent-b)" />
-              </linearGradient>
-            </defs>
-            <circle class="brand-mark-ring" cx="12" cy="12" r="9.2" stroke-width="1.6" />
-            <path
-              d="M 12 2.8 A 9.2 9.2 0 1 1 4.4 17.2"
-              stroke="url(#brand-grad)"
-              stroke-width="2"
-              stroke-linecap="round"
-            />
-            <circle class="brand-mark-core" cx="12" cy="12" r="2.1" />
-          </svg>
-          <span class="brand-name">Still</span>
+        <div class="topbar-left">
+          <div class="brand">
+            <svg class="brand-mark" id="brand-mark" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <defs>
+                <linearGradient id="brand-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="var(--accent-a)" />
+                  <stop offset="100%" stop-color="var(--accent-b)" />
+                </linearGradient>
+              </defs>
+              <circle class="brand-mark-ring" cx="12" cy="12" r="9.2" stroke-width="1.6" />
+              <path
+                d="M 12 2.8 A 9.2 9.2 0 1 1 4.4 17.2"
+                stroke="url(#brand-grad)"
+                stroke-width="2"
+                stroke-linecap="round"
+              />
+              <circle class="brand-mark-core" cx="12" cy="12" r="2.1" />
+            </svg>
+            <span class="brand-name">Still</span>
+          </div>
+
+          <div class="mode-switch" role="tablist" aria-label="Studio mode">
+            <button
+              type="button"
+              class="mode-btn is-active"
+              id="mode-focus-btn"
+              data-app-mode="focus"
+              role="tab"
+              aria-selected="true"
+              title="Focus Desk (S)"
+            >
+              Focus
+            </button>
+            <button
+              type="button"
+              class="mode-btn"
+              id="mode-sleep-btn"
+              data-app-mode="sleep"
+              role="tab"
+              aria-selected="false"
+              title="Infant Sleep White Noise Studio (S)"
+            >
+              Sleep
+            </button>
+          </div>
         </div>
 
         <nav class="topbar-right" aria-label="Workspace actions">
           <button
             type="button"
-            class="tally-btn"
+            class="tally-btn focus-only"
             id="tally-btn"
             aria-label="Open session history and insights"
             title="Focus rhythm"
@@ -62,6 +93,28 @@
           </button>
 
           <div class="util-group">
+            <button
+              type="button"
+              class="quiet-btn sleep-only"
+              id="nursery-dim-btn"
+              aria-pressed="false"
+              title="Warm low-glare red nursery screen (D)"
+            >
+              <span class="btn-inline-icon" id="nursery-dim-icon" aria-hidden="true"></span>
+              <span>Dim</span>
+            </button>
+
+            <button
+              type="button"
+              class="quiet-btn sleep-only"
+              id="touch-lock-btn"
+              aria-label="Lock screen against accidental touches"
+              title="Touch lock (L)"
+            >
+              <span class="btn-inline-icon" id="touch-lock-icon" aria-hidden="true"></span>
+              <span>Lock</span>
+            </button>
+
             <button
               type="button"
               class="quiet-btn"
@@ -85,7 +138,7 @@
 
             <button
               type="button"
-              class="icon-btn quiet-icon-btn notes-btn"
+              class="icon-btn quiet-icon-btn notes-btn focus-only"
               id="notes-btn"
               aria-label="Open distraction-free scratchpad"
               title="Scratchpad (N)"
@@ -128,8 +181,8 @@
         </nav>
       </header>
 
-      <section class="desk" aria-label="Focus timer">
-        <div class="preset-bar" role="tablist" aria-label="Timer presets">
+      <section class="desk" aria-label="Timer and nursery controls">
+        <div class="preset-bar focus-only" id="focus-preset-bar" role="tablist" aria-label="Focus timer presets">
           <button type="button" class="preset-btn is-active" data-preset="focus" role="tab" aria-selected="true">
             Focus
           </button>
@@ -141,6 +194,45 @@
           </button>
           <button type="button" class="preset-btn" data-preset="breathe" role="tab" aria-selected="false">
             Breathe
+          </button>
+        </div>
+
+        <div class="preset-bar sleep-only" id="sleep-preset-bar" role="tablist" aria-label="Sleep timer presets">
+          <button
+            type="button"
+            class="preset-btn sleep-preset-btn is-active"
+            data-sleep-preset="continuous"
+            role="tab"
+            aria-selected="true"
+          >
+            All night
+          </button>
+          <button
+            type="button"
+            class="preset-btn sleep-preset-btn"
+            data-sleep-preset="nap"
+            role="tab"
+            aria-selected="false"
+          >
+            Nap
+          </button>
+          <button
+            type="button"
+            class="preset-btn sleep-preset-btn"
+            data-sleep-preset="bedtime"
+            role="tab"
+            aria-selected="false"
+          >
+            Bedtime
+          </button>
+          <button
+            type="button"
+            class="preset-btn sleep-preset-btn"
+            data-sleep-preset="overnight"
+            role="tab"
+            aria-selected="false"
+          >
+            8h Night
           </button>
         </div>
 
@@ -208,7 +300,7 @@
           <button type="button" class="secondary-btn is-hidden" id="next-cycle-btn">Start break</button>
         </div>
 
-        <div class="intention-wrap">
+        <div class="intention-wrap focus-only">
           <label class="sr-only" for="intention-input">Current focus intention</label>
           <input
             id="intention-input"
@@ -228,12 +320,60 @@
             ×
           </button>
         </div>
+
+        <div class="nursery-controls sleep-only" aria-label="Infant sleep nursery safeguards">
+          <div class="nursery-pills">
+            <button
+              type="button"
+              class="nursery-pill is-active"
+              id="baby-safe-btn"
+              aria-pressed="true"
+              title="Warm 3.8 kHz high-cut, soft ceiling & gentle 3.6s fade-in for newborn ears"
+            >
+              <span class="btn-inline-icon" id="baby-safe-icon" aria-hidden="true"></span>
+              <span>Baby-safe</span>
+            </button>
+
+            <button
+              type="button"
+              class="nursery-pill"
+              id="sleep-fade-btn"
+              title="Gradual silent fade-out at end of timed sleep (no wake-up chime)"
+            >
+              <span id="sleep-fade-label">Fade 3m</span>
+            </button>
+
+            <button
+              type="button"
+              class="nursery-pill"
+              id="wake-lock-btn"
+              aria-pressed="false"
+              title="Keep device screen awake during sleep playback"
+            >
+              <span id="wake-lock-label">Keep awake</span>
+            </button>
+
+            <button
+              type="button"
+              class="nursery-pill"
+              id="cry-soothe-btn"
+              aria-pressed="false"
+              title="Opt-in local-only mic RMS: softly swells white noise if baby fusses (never recorded)"
+            >
+              <span class="btn-inline-icon" id="cry-soothe-icon" aria-hidden="true"></span>
+              <span id="cry-soothe-label">Cry soothe</span>
+            </button>
+          </div>
+          <p class="nursery-tip" id="nursery-tip">
+            No wake-up chime · Place speaker 2m+ from crib at soft shower volume (~50 dB)
+          </p>
+        </div>
       </section>
 
       <section class="mixer" id="mixer" aria-label="Procedural soundscape studio">
         <div class="mixer-head">
           <div class="mixer-title-group">
-            <span class="mixer-title">Soundscape</span>
+            <span class="mixer-title" id="mixer-title">Soundscape</span>
             <span class="active-badge is-hidden" id="active-badge"></span>
             <button type="button" class="resume-pill is-hidden" id="resume-audio-btn">
               Resume
@@ -336,12 +476,15 @@
       <footer class="foot">
         <div class="foot-shortcuts">
           <span><kbd>Space</kbd> start</span>
+          <span><kbd>S</kbd> sleep</span>
           <span><kbd>E</kbd> audio</span>
-          <span><kbd>N</kbd> notes</span>
+          <span class="focus-only"><kbd>N</kbd> notes</span>
+          <span class="sleep-only"><kbd>D</kbd> dim</span>
+          <span class="sleep-only"><kbd>L</kbd> lock</span>
           <span><kbd>Z</kbd> zen</span>
           <span><kbd>?</kbd> keys</span>
         </div>
-        <span class="foot-note">Offline · Pure Web Audio</span>
+        <span class="foot-note" id="foot-note">Offline · Pure Web Audio</span>
       </footer>
     </main>
 
@@ -591,10 +734,12 @@
         <div class="shortcuts-grid">
           <div class="shortcut-item"><kbd>Space</kbd><span>Start / Pause</span></div>
           <div class="shortcut-item"><kbd>R</kbd><span>Reset</span></div>
+          <div class="shortcut-item"><kbd>S</kbd><span>Focus / Sleep mode</span></div>
           <div class="shortcut-item"><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd><span>Focus / Deep / Break</span></div>
           <div class="shortcut-item"><kbd>E</kbd><span>Audio Lab</span></div>
           <div class="shortcut-item"><kbd>N</kbd><span>Scratchpad</span></div>
           <div class="shortcut-item"><kbd>B</kbd><span>Breathe dial</span></div>
+          <div class="shortcut-item"><kbd>D</kbd> <kbd>L</kbd><span>Nursery dim / Lock</span></div>
           <div class="shortcut-item"><kbd>M</kbd><span>Mute</span></div>
           <div class="shortcut-item"><kbd>Z</kbd><span>Zen mode</span></div>
           <div class="shortcut-item"><kbd>T</kbd><span>Theme</span></div>
@@ -602,6 +747,26 @@
         </div>
       </div>
     </dialog>
+
+    <!-- Nursery Accidental-Touch Screen Lock Overlay -->
+    <div
+      class="touch-lock-overlay is-hidden"
+      id="touch-lock-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="lock-title"
+    >
+      <div class="touch-lock-card">
+        <span class="touch-lock-badge" id="lock-badge-icon" aria-hidden="true"></span>
+        <div class="touch-lock-title" id="lock-title">Screen locked</div>
+        <div class="touch-lock-time" id="lock-time-display">∞</div>
+        <div class="touch-lock-status" id="lock-status-label">Playing · All night</div>
+        <button type="button" class="unlock-hold-btn" id="unlock-hold-btn">
+          <span class="unlock-hold-fill" id="unlock-hold-fill" aria-hidden="true"></span>
+          <span class="unlock-hold-label" id="unlock-hold-label">Hold to unlock</span>
+        </button>
+      </div>
+    </div>
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
 

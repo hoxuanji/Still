@@ -2,8 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   CHANNELS,
+  SLEEP_CHANNELS,
   CHANNEL_IDS,
+  SLEEP_CHANNEL_IDS,
   SCENES,
+  SLEEP_SCENES,
   EQ_PRESETS,
   MASK_MODES,
   BINAURAL_MODES,
@@ -17,6 +20,7 @@ import {
   countActiveChannels,
   encodeMixHash,
   decodeMixHash,
+  decodeSleepMixHash,
   sanitizeCustomScenes,
 } from '../src/mix.js';
 import { CHANNEL_ICONS, ACTION_ICONS } from '../src/icons.js';
@@ -108,4 +112,38 @@ test('encodeMixHash and decodeMixHash round-trip cleanly and reject invalid hash
   assert.equal(decodeMixHash(''), null);
   assert.equal(decodeMixHash('#other=123'), null);
   assert.equal(decodeMixHash('#mix=fake:50,bad'), null);
+});
+
+test('all 8 infant sleep channels have icons, sleep scenes are valid, and #sleep= hashes round-trip', () => {
+  assert.equal(SLEEP_CHANNELS.length, 8);
+  for (const ch of SLEEP_CHANNELS) {
+    assert.ok(CHANNEL_ICONS[ch.id], `Missing SVG icon for sleep channel ${ch.id}`);
+  }
+  assert.ok(ACTION_ICONS.lock && ACTION_ICONS.moon && ACTION_ICONS.shield && ACTION_ICONS.mic);
+
+  for (const scene of SLEEP_SCENES) {
+    for (const [id, val] of Object.entries(scene.mix)) {
+      assert.ok(SLEEP_CHANNEL_IDS.includes(id), `Sleep scene ${scene.id} references unknown channel ${id}`);
+      assert.ok(val >= 0 && val <= 100);
+    }
+  }
+
+  const sleepHash = encodeMixHash({ womb: 56, heartbeat: 38, shush: 20 }, 'sleep');
+  assert.equal(sleepHash, '#sleep=womb:56,heartbeat:38,shush:20');
+  assert.equal(decodeMixHash(sleepHash), null);
+
+  const decoded = decodeSleepMixHash(sleepHash);
+  assert.equal(decoded.womb, 56);
+  assert.equal(decoded.heartbeat, 38);
+  assert.equal(decoded.shush, 20);
+  assert.equal(decoded.white, 0);
+  assert.equal(decodeSleepMixHash('#mix=rain:50'), null);
+  assert.equal(decodeSleepMixHash('#sleep=rain:50'), null);
+
+  const customSleep = sanitizeCustomScenes(
+    [{ id: 's1', label: '3 AM Calm', mix: { womb: 60, rain: 40 } }],
+    SLEEP_CHANNEL_IDS
+  );
+  assert.equal(customSleep[0].mix.womb, 60);
+  assert.equal(customSleep[0].mix.rain, undefined);
 });

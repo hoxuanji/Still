@@ -24,6 +24,7 @@ npm test      # Runs the Node test suite
 | --- | --- |
 | `index.html` / `styles.css` | Semantic markup, accessible `<dialog>` modals, Twilight/Evergreen/Stone themes, Zen mode |
 | `src/timer.js` | Pure drift-free timestamp timer logic, custom durations, and circadian helpers |
+| `src/sleep.js` | Pure infant sleep timer (continuous ∞ + up to 12h), silent cosine fade-out, and H:MM:SS parser |
 | `src/breath.js` | Pure dial-native breathing pacer engine (`4–4–4–4` Box & `4–7–8` Calm) |
 | `src/history.js` | Pure session log, 7-day rhythm aggregation, and CSV export |
 | `src/mix.js` | Soundscape channel definitions, curated & custom scenes, studio tuning, and `#mix=` hash codec |

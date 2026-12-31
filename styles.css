@@ -86,8 +86,38 @@ html[data-theme="stone"] {
   --backdrop: rgba(26, 24, 20, 0.42);
 }
 
+/* Ultra-dim zero-blue-light warm red nursery screen for 3 AM feeds & crib-side use */
+html[data-app-mode="sleep"][data-nursery-dim="true"] {
+  --bg: #070303;
+  --bg-grad: linear-gradient(160deg, #070303 0%, #100505 55%, #070303 100%);
+  --mesh-a: rgba(186, 74, 54, 0.065);
+  --mesh-b: rgba(124, 38, 28, 0.055);
+  --mesh-active-a: rgba(204, 84, 62, 0.1);
+  --surface: rgba(22, 9, 9, 0.88);
+  --surface-solid: #150808;
+  --surface-raised: rgba(30, 12, 12, 0.78);
+  --specular: rgba(220, 118, 98, 0.05);
+  --ink: #cc6d5a;
+  --muted: #8b473b;
+  --muted-soft: #633229;
+  --line: rgba(204, 109, 90, 0.14);
+  --line-strong: rgba(204, 109, 90, 0.28);
+  --track: rgba(204, 109, 90, 0.11);
+  --accent-a: #d46650;
+  --accent-b: #96392a;
+  --accent: #be513d;
+  --accent-ink: #120505;
+  --accent-soft: rgba(212, 102, 80, 0.16);
+  --swatch-grad: linear-gradient(135deg, #1b0909, #c65641);
+  --dial-face: radial-gradient(circle at 34% 26%, #1a0a0a, #0a0404);
+  --dial-shadow: 0 24px 56px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(204, 109, 90, 0.08);
+  --shadow: 0 20px 48px rgba(0, 0, 0, 0.65);
+  --backdrop: rgba(4, 1, 1, 0.84);
+}
+
 * {
   box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
 }
 
 html,
@@ -154,13 +184,23 @@ html[data-running="true"] body::after {
   display: none !important;
 }
 
+html[data-app-mode="focus"] .sleep-only {
+  display: none !important;
+}
+
+html[data-app-mode="sleep"] .focus-only {
+  display: none !important;
+}
+
 .shell {
   position: relative;
   z-index: 1;
   min-height: 100vh;
+  min-height: 100dvh;
   max-width: 780px;
   margin: 0 auto;
-  padding: 20px 22px 22px;
+  padding: max(20px, env(safe-area-inset-top)) max(22px, env(safe-area-inset-right))
+    max(22px, env(safe-area-inset-bottom)) max(22px, env(safe-area-inset-left));
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -214,7 +254,60 @@ html[data-zen="true"] .time-input {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+}
+
+.topbar-left {
+  display: inline-flex;
+  align-items: center;
   gap: 12px;
+}
+
+.mode-switch {
+  display: inline-flex;
+  padding: 2.5px;
+  border-radius: 999px;
+  background: var(--surface);
+  backdrop-filter: blur(14px);
+  border: 1px solid var(--line);
+  box-shadow: inset 0 1px 0 var(--specular);
+}
+
+.mode-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 500;
+  padding: 4px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: color 140ms ease, background-color 140ms ease;
+}
+
+.mode-btn:hover {
+  color: var(--ink);
+}
+
+.mode-btn.is-active {
+  background: var(--ink);
+  color: var(--bg);
+}
+
+.btn-inline-icon {
+  width: 13px;
+  height: 13px;
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.btn-inline-icon svg {
+  width: 13px;
+  height: 13px;
 }
 
 .brand {
@@ -603,6 +696,23 @@ html[data-mode="breathe"] .dial-progress {
     color 140ms ease;
 }
 
+.time-display.is-long-time {
+  font-size: 2.3rem;
+  letter-spacing: -0.04em;
+}
+
+html[data-zen="true"] .time-display.is-long-time {
+  font-size: 2.75rem;
+}
+
+.time-display.is-infinity {
+  font-family: var(--font-serif);
+  font-size: 3.6rem;
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 0.95;
+}
+
 .time-display.is-editable {
   cursor: text;
   border-bottom-color: var(--line-strong);
@@ -840,6 +950,80 @@ html[data-zen="true"] .time-input {
 .intention-clear:hover {
   color: var(--ink);
   background: var(--track);
+}
+
+/* Infant Sleep nursery safeguard pills & safety note */
+.nursery-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  max-width: 560px;
+}
+
+.nursery-pills {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.nursery-pill {
+  appearance: none;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  backdrop-filter: blur(14px);
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 500;
+  padding: 5px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: color 140ms ease, border-color 140ms ease, background-color 140ms ease, opacity 140ms ease;
+}
+
+.nursery-pill:hover:not(:disabled) {
+  color: var(--ink);
+  border-color: var(--line-strong);
+}
+
+.nursery-pill.is-active {
+  color: var(--accent-a);
+  border-color: color-mix(in srgb, var(--accent-a) 44%, transparent);
+  background: var(--accent-soft);
+}
+
+.nursery-pill.is-soothing {
+  animation: soothe-pulse 2.2s ease-in-out infinite;
+}
+
+.nursery-pill:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+@keyframes soothe-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent-a) 32%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent-a) 0%, transparent);
+  }
+}
+
+.nursery-tip {
+  margin: 0;
+  font-size: 0.71rem;
+  color: var(--muted-soft);
+  text-align: center;
+  line-height: 1.4;
 }
 
 /* Frosted ceramic soundscape panel */
@@ -1715,6 +1899,111 @@ kbd {
   color: var(--muted);
 }
 
+/* Nursery Accidental-Touch Lock Overlay */
+.touch-lock-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(6, 4, 8, 0.92);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+html[data-app-mode="sleep"][data-nursery-dim="true"] .touch-lock-overlay {
+  background: rgba(5, 2, 2, 0.96);
+}
+
+.touch-lock-card {
+  width: min(320px, 100%);
+  padding: 28px 24px;
+  border-radius: 24px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+}
+
+.touch-lock-badge {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent-a);
+  display: inline-grid;
+  place-items: center;
+}
+
+.touch-lock-badge svg {
+  width: 17px;
+  height: 17px;
+}
+
+.touch-lock-title {
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.touch-lock-time {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 2.3rem;
+  font-weight: 500;
+  letter-spacing: -0.04em;
+  color: var(--ink);
+  line-height: 1.1;
+}
+
+.touch-lock-status {
+  font-size: 0.78rem;
+  color: var(--muted);
+  margin-bottom: 10px;
+}
+
+.unlock-hold-btn {
+  position: relative;
+  overflow: hidden;
+  appearance: none;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-raised);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 0.84rem;
+  font-weight: 500;
+  padding: 11px 26px;
+  border-radius: 999px;
+  cursor: pointer;
+  min-width: 184px;
+  touch-action: none;
+}
+
+.unlock-hold-fill {
+  position: absolute;
+  inset: 0;
+  width: var(--unlock-progress, 0%);
+  background: linear-gradient(135deg, var(--accent-a), var(--accent-b));
+  opacity: 0.34;
+  pointer-events: none;
+  transition: width 40ms linear;
+}
+
+.unlock-hold-label {
+  position: relative;
+  z-index: 1;
+}
+
 /* Toast notification */
 .toast {
   position: fixed;
@@ -1774,12 +2063,49 @@ kbd {
     font-size: 2.75rem;
   }
 
+  .time-display.is-long-time {
+    font-size: 2.05rem;
+  }
+
   .time-input {
     width: 156px;
   }
 
+  .topbar-left {
+    gap: 8px;
+  }
+
+  .mode-btn {
+    padding: 4px 9px;
+    font-size: 0.72rem;
+  }
+
+  .preset-btn {
+    padding: 6px 11px;
+    font-size: 0.76rem;
+  }
+
   .tally-dots {
     display: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .channel-slider::-webkit-slider-thumb,
+  .master-slider::-webkit-slider-thumb {
+    width: 19px;
+    height: 19px;
+  }
+
+  .channel-slider::-moz-range-thumb,
+  .master-slider::-moz-range-thumb {
+    width: 19px;
+    height: 19px;
+  }
+
+  .channel-slider,
+  .master-slider {
+    height: 5px;
   }
 }
 

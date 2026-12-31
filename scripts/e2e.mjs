@@ -246,7 +246,29 @@ async function runSuite(engineName, browserType, baseUrl) {
     assert.equal(await page.textContent('#active-badge'), '4', 'Channel mix levels must stay preserved on Pause');
     assert.equal(await page.isVisible('#resume-audio-btn'), false, 'Autoplay unlock pill must stay hidden on user Pause');
 
-    // RESUME timer via Spacebar -> audio MUST resume!
+    // Tuning soundscapes (channel toggle, slider, scene chip, Audio Lab) while PAUSED must keep audio paused & synced!
+    await toggles.nth(4).click(); // toggle Brown ON while paused
+    const pausedSliderBox = await sliders.nth(0).boundingBox();
+    await page.mouse.click(pausedSliderBox.x + pausedSliderBox.width * 0.4, pausedSliderBox.y + pausedSliderBox.height / 2);
+    await page.locator('.scene-chip', { hasText: 'Storm cabin' }).click();
+    await page.click('#studio-btn');
+    await page.click('[data-mask="office"]');
+    await page.click('[data-close-dialog="studio-dialog"]');
+    await page.waitForTimeout(250);
+    const tunedWhilePaused = await getLiveAudioState(page);
+    assert.equal(await page.textContent('#status-tag'), 'Paused', 'Status must remain Paused when tuning while paused');
+    assert.equal(tunedWhilePaused.dataRunning, 'false');
+    assert.equal(tunedWhilePaused.dataPaused, 'true', 'Audio must stay paused when tuning while paused');
+    assert.equal(tunedWhilePaused.state, 'suspended', 'AudioContext must stay suspended when tuning while paused');
+    assert.equal(tunedWhilePaused.rms, 0, `Audio must stay silent while paused, got rms=${tunedWhilePaused.rms}`);
+    assert.equal(await page.textContent('#active-badge'), '4', 'Storm cabin scene mix should update UI while paused');
+
+    // Turn off office mask again while still paused so Audio Lab state stays clean
+    await page.click('#studio-btn');
+    await page.click('[data-mask="off"]');
+    await page.click('[data-close-dialog="studio-dialog"]');
+
+    // RESUME timer via Spacebar -> audio MUST resume with the newly tuned Storm cabin mix!
     await page.keyboard.press('Space');
     await page.waitForTimeout(350);
     const resumedAudio = await getLiveAudioState(page);
@@ -364,7 +386,142 @@ async function runSuite(engineName, browserType, baseUrl) {
     console.log('  ✓ Clear Mix, Mute auto-unmute, Custom scene naming, and Share-hash reload integrity');
 
     // ------------------------------------------------------------------
-    // 8. Responsive mobile viewport check (no horizontal overflow)
+    // 8. Infant Sleep White Noise Studio (8 channels, PCM audit, timers, Dim, Touch Lock)
+    // ------------------------------------------------------------------
+    await page.click('#mode-sleep-btn');
+    await page.waitForTimeout(150);
+    assert.equal(await page.evaluate(() => document.documentElement.getAttribute('data-app-mode')), 'sleep');
+    assert.equal(await page.isVisible('#tally-btn'), false, 'Focus tally should hide in Sleep mode');
+    assert.equal(await page.isVisible('#baby-safe-btn'), true, 'Baby-safe guard should be visible in Sleep mode');
+    assert.equal(await page.getAttribute('#baby-safe-btn', 'aria-pressed'), 'true');
+    assert.equal(await page.textContent('#time-display'), '∞', 'All night continuous mode should display ∞');
+
+    // Verify all 8 infant sleep channels render cleanly
+    const sleepLabels = await page.locator('#channels .channel-toggle').allTextContents();
+    assert.deepEqual(sleepLabels, ['White', 'Pink', 'Womb', 'Heart', 'Shush', 'Fan', 'Car Ride', 'Lullaby']);
+
+    // Click Womb & heart scene -> starts audible infant soundscape
+    await page.locator('.scene-chip', { hasText: 'Womb & heart' }).click();
+    await page.waitForTimeout(450);
+    const sleepSceneAudio = await getLiveAudioState(page);
+    assert.equal(sleepSceneAudio.state, 'running');
+    assert.ok(sleepSceneAudio.rms > 0.001, `Expected audible Womb & heart RMS, got ${sleepSceneAudio.rms}`);
+
+    // Offline PCM audit of all 8 infant sleep channels maxed (with Baby-Safe Guard ON)
+    const sleepPcmAudit = await page.evaluate(async () => {
+      const mod = await import('./src/audio.js');
+      const origAC = window.AudioContext;
+      const origWAC = window.webkitAudioContext;
+      const sr = 48000;
+      const offline = new OfflineAudioContext(2, sr * 6, sr);
+      window.AudioContext = function () { return offline; };
+      window.webkitAudioContext = window.AudioContext;
+
+      const eng = new mod.SoundscapeEngine();
+      eng.setBabySafeMode(true);
+      for (const id of ['white', 'pink', 'womb', 'heartbeat', 'shush', 'fan', 'car', 'lullaby']) {
+        eng.setLevel(id, 1.0);
+      }
+      eng.setMasterVolume(1.0);
+      window.AudioContext = origAC;
+      window.webkitAudioContext = origWAC;
+
+      const rendered = await offline.startRendering();
+      const L = rendered.getChannelData(0);
+      const R = rendered.getChannelData(1);
+      let peak = 0;
+      let clips = 0;
+      let nans = 0;
+      for (let i = 0; i < L.length; i++) {
+        if (Number.isNaN(L[i]) || Number.isNaN(R[i])) nans++;
+        const aL = Math.abs(L[i]);
+        const aR = Math.abs(R[i]);
+        if (aL >= 0.99 || aR >= 0.99) clips++;
+        if (aL > peak) peak = aL;
+        if (aR > peak) peak = aR;
+      }
+      eng.dispose();
+      return { peak: Number(peak.toFixed(4)), clips, nans };
+    });
+    assert.equal(sleepPcmAudit.nans, 0, 'Infant sleep audio must never produce NaNs');
+    assert.equal(sleepPcmAudit.clips, 0, `Maxed infant sleep mix must not clip (peak=${sleepPcmAudit.peak})`);
+    assert.ok(sleepPcmAudit.peak < 0.99 && sleepPcmAudit.peak > 0.05, `Expected healthy baby-safe peak, got ${sleepPcmAudit.peak}`);
+
+    // Continuous All night playback counts elapsed time and pauses cleanly
+    await page.click('#toggle-btn'); // Start continuous sleep
+    await page.waitForTimeout(1250);
+    assert.equal(await page.textContent('#status-tag'), 'All night · ∞');
+    assert.notEqual(await page.textContent('#time-display'), '∞', 'Elapsed time should replace ∞ while playing');
+    await page.click('#toggle-btn'); // Pause continuous sleep
+    await page.waitForTimeout(600);
+    assert.equal((await getLiveAudioState(page)).rms, 0, 'Pausing sleep must silence audio');
+
+    // Tuning sleep channels or scenes while sleep is PAUSED must stay silent & keep Paused state synced!
+    await page.locator('.scene-chip', { hasText: 'Shush & calm' }).click();
+    await page.locator('#channels .channel-toggle').nth(0).click(); // White ON while paused
+    await page.waitForTimeout(250);
+    const sleepTunedPaused = await getLiveAudioState(page);
+    assert.equal(await page.textContent('#status-tag'), 'Paused');
+    assert.equal(sleepTunedPaused.dataPaused, 'true', 'Sleep audio must stay paused when tuning while paused');
+    assert.equal(sleepTunedPaused.rms, 0, 'Sleep audio must stay silent while paused');
+    // Resume sleep -> plays the tuned sleep mix cleanly
+    await page.click('#toggle-btn'); // Resume
+    await page.waitForTimeout(550);
+    const sleepResumed = await getLiveAudioState(page);
+    assert.equal(sleepResumed.dataPaused, 'false');
+    assert.ok(sleepResumed.rms > 0.0005, `Expected resumed sleep audio RMS, got ${sleepResumed.rms}`);
+    await page.click('#toggle-btn'); // Pause again before switching preset
+    await page.waitForTimeout(450);
+
+    // Timed Sleep (Nap) -> type 0:02 -> completes SILENTLY (no wake-up chime, no Focus tally increment!)
+    await page.click('[data-sleep-preset="nap"]');
+    assert.equal(await page.textContent('#time-display'), '45:00');
+    await page.click('#time-display');
+    await page.fill('#time-input', '0:02');
+    await page.click('#toggle-btn'); // blur-commit & start
+    await page.waitForTimeout(2600);
+    assert.equal(await page.textContent('#status-tag'), 'Faded out');
+    assert.equal(await page.evaluate(() => document.documentElement.getAttribute('data-audio-paused')), 'true');
+    await page.waitForTimeout(450);
+    assert.equal((await getLiveAudioState(page)).rms, 0, 'Completed sleep timer must remain completely silent (zero chime)');
+
+    // Nursery Night Dim & Touch Lock (short tap fails, 1s press-and-hold unlocks!)
+    await page.click('#nursery-dim-btn');
+    assert.equal(await page.evaluate(() => document.documentElement.getAttribute('data-nursery-dim')), 'true');
+    assert.equal(await page.getAttribute('#meta-theme-color', 'content'), '#070303');
+
+    await page.click('#touch-lock-btn');
+    assert.equal(await page.isVisible('#touch-lock-overlay'), true);
+    // Short tap must NOT unlock
+    await page.click('#unlock-hold-btn');
+    await page.waitForTimeout(120);
+    assert.equal(await page.isVisible('#touch-lock-overlay'), true, 'Short tap must not unlock touch lock');
+    // Press-and-hold for 1.15s unlocks cleanly
+    const unlockBox = await page.locator('#unlock-hold-btn').boundingBox();
+    await page.mouse.move(unlockBox.x + unlockBox.width / 2, unlockBox.y + unlockBox.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(1150);
+    await page.mouse.up();
+    assert.equal(await page.isVisible('#touch-lock-overlay'), false, 'Hold-to-unlock should dismiss touch lock');
+
+    // Share #sleep= link & mobile viewport check in Sleep mode
+    await page.click('#share-mix-btn');
+    assert.match(page.url(), /#sleep=/);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(100);
+    const sleepOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+    assert.equal(sleepOverflow, false, 'Mobile Sleep layout must not overflow horizontally');
+
+    // Switch back to Focus -> tally remained 1 (Sleep session did NOT pollute Focus history!)
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.click('#mode-focus-btn');
+    await page.waitForTimeout(120);
+    assert.equal(await page.evaluate(() => document.documentElement.getAttribute('data-app-mode')), 'focus');
+    assert.match(await page.textContent('#tally-label'), /^1 · 1m$/, 'Sleep timer must not log into Focus tally');
+    console.log(`  ✓ Infant Sleep Studio (8 channels, PCM peak=${sleepPcmAudit.peak}, silent fade, Night Dim, Touch Lock)`);
+
+    // ------------------------------------------------------------------
+    // 9. Responsive mobile viewport check in Focus mode (no horizontal overflow)
     // ------------------------------------------------------------------
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(100);

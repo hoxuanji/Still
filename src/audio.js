@@ -1,4 +1,10 @@
-import { BINAURAL_MODES, CHANNEL_IDS, DEFAULT_STUDIO, PULSE_MODES, normalizeStudio } from './mix.js';
+import {
+  ALL_CHANNEL_IDS,
+  BINAURAL_MODES,
+  DEFAULT_STUDIO,
+  PULSE_MODES,
+  normalizeStudio,
+} from './mix.js';
 
 const DRIFT_CONFIG = {
   rain: { periodSec: 53, phase: 0.2 },
@@ -9,6 +15,14 @@ const DRIFT_CONFIG = {
   hearth: { periodSec: 41, phase: 4.8 },
   drone: { periodSec: 61, phase: 1.9 },
   chimes: { periodSec: 79, phase: 5.4 },
+  white: { periodSec: 89, phase: 0.6 },
+  pink: { periodSec: 73, phase: 2.1 },
+  womb: { periodSec: 59, phase: 3.3 },
+  heartbeat: { periodSec: 97, phase: 1.1 },
+  shush: { periodSec: 67, phase: 4.2 },
+  fan: { periodSec: 101, phase: 2.8 },
+  car: { periodSec: 83, phase: 0.4 },
+  lullaby: { periodSec: 61, phase: 5.1 },
 };
 
 function applySeamlessCrossfade(samples, fadeSamples) {
@@ -75,6 +89,123 @@ function generateBrownRaw(length) {
     out[i] = (last - dc) * 2.85;
   }
   return out;
+}
+
+function generateWhiteRaw(length) {
+  const out = new Float32Array(length);
+  // Sum of 3 uniforms approximates silky Gaussian white noise with smoother crest factor
+  for (let i = 0; i < length; i++) {
+    const g = (Math.random() + Math.random() + Math.random()) * (2 / 3) - 1;
+    out[i] = g * 0.72;
+  }
+  return out;
+}
+
+function createHeartbeatBuffer(ctx) {
+  const sr = ctx.sampleRate;
+  // 16 natural ~68 BPM cardiac cycles with tiny organic heart-rate variability (~14.12s seamless loop)
+  const beatIntervals = [
+    0.88, 0.895, 0.875, 0.885, 0.90, 0.88, 0.87, 0.89,
+    0.885, 0.875, 0.895, 0.88, 0.89, 0.875, 0.885, 0.88,
+  ];
+  const totalSec = beatIntervals.reduce((a, b) => a + b, 0);
+  const loopSamples = Math.floor(sr * totalSec);
+  const buffer = ctx.createBuffer(2, loopSamples, sr);
+
+  const addThump = (arr, startIdx, startHz, endHz, durationSec, amp) => {
+    const len = Math.floor(sr * durationSec);
+    const attackSamples = Math.max(1, Math.floor(sr * 0.018));
+    let phase = 0;
+    for (let i = 0; i < len; i++) {
+      const idx = (startIdx + i) % loopSamples;
+      const t = i / len;
+      const hz = startHz + (endHz - startHz) * Math.pow(t, 0.65);
+      phase += (2 * Math.PI * hz) / sr;
+      const attack = i < attackSamples ? 0.5 - 0.5 * Math.cos((i / attackSamples) * Math.PI) : 1;
+      const decay = Math.exp(-t * 4.6);
+      const body = Math.sin(phase) * 0.84 + Math.sin(phase * 2) * 0.16;
+      arr[idx] += body * attack * decay * amp;
+    }
+  };
+
+  for (let ch = 0; ch < 2; ch++) {
+    const data = buffer.getChannelData(ch);
+    const stereoShiftSamples = ch === 1 ? Math.floor(sr * 0.0025) : 0;
+    let cursorSec = 0.12;
+    for (let b = 0; b < beatIntervals.length; b++) {
+      const s1Start = Math.floor(cursorSec * sr) + stereoShiftSamples;
+      const s2Start = Math.floor((cursorSec + 0.235) * sr) + stereoShiftSamples;
+      const vel = 0.92 + ((b * 7) % 5) * 0.02;
+      // S1 ("lub"): deeper, warmer primary closure
+      addThump(data, s1Start, 66, 36, 0.145, 0.68 * vel);
+      // S2 ("dub"): slightly tighter, softer secondary closure
+      addThump(data, s2Start, 78, 46, 0.115, 0.44 * vel);
+      cursorSec += beatIntervals[b];
+    }
+  }
+
+  return buffer;
+}
+
+function createShushBuffer(ctx) {
+  const sr = ctx.sampleRate;
+  // 8 gently varied natural parent "shhh..." breaths (~19.6s seamless stereo loop)
+  const breathSpecs = [
+    { dur: 2.42, amp: 0.95 },
+    { dur: 2.50, amp: 1.00 },
+    { dur: 2.38, amp: 0.92 },
+    { dur: 2.48, amp: 0.98 },
+    { dur: 2.44, amp: 0.94 },
+    { dur: 2.54, amp: 1.00 },
+    { dur: 2.36, amp: 0.91 },
+    { dur: 2.48, amp: 0.96 },
+  ];
+  const totalSec = breathSpecs.reduce((a, b) => a + b.dur, 0);
+  const loopSamples = Math.floor(sr * totalSec);
+  const fadeSamples = Math.floor(sr * 0.45);
+  const totalSamples = loopSamples + fadeSamples;
+  const buffer = ctx.createBuffer(2, loopSamples, sr);
+
+  // Build smooth shared breath envelope so L/R shush stays centered & soothing
+  const env = new Float32Array(totalSamples);
+  let sampleCursor = 0;
+  for (let pass = 0; pass < 2; pass++) {
+    for (const spec of breathSpecs) {
+      const len = Math.floor(spec.dur * sr);
+      for (let i = 0; i < len && sampleCursor + i < totalSamples; i++) {
+        const u = i / len;
+        let e = 0.08; // gentle room hush floor during breath pause (never jarring zero cut)
+        if (u < 0.18) {
+          // Soft cosine rise ("shh...")
+          e = 0.08 + 0.92 * (0.5 - 0.5 * Math.cos((u / 0.18) * Math.PI));
+        } else if (u < 0.56) {
+          // Steady comforting sustain with delicate breath swell
+          const s = (u - 0.18) / 0.38;
+          e = 1.0 - 0.08 * s;
+        } else if (u < 0.78) {
+          // Smooth exhale taper
+          const d = (u - 0.56) / 0.22;
+          e = 0.08 + 0.84 * (0.5 + 0.5 * Math.cos(d * Math.PI));
+        }
+        env[sampleCursor + i] = e * spec.amp;
+      }
+      sampleCursor += len;
+      if (sampleCursor >= totalSamples) break;
+    }
+    if (sampleCursor >= totalSamples) break;
+  }
+
+  for (let ch = 0; ch < 2; ch++) {
+    const pink = generatePinkRaw(totalSamples);
+    const white = generateWhiteRaw(totalSamples);
+    const raw = new Float32Array(totalSamples);
+    for (let i = 0; i < totalSamples; i++) {
+      raw[i] = (pink[i] * 0.65 + white[i] * 0.42) * env[i];
+    }
+    buffer.getChannelData(ch).set(applySeamlessCrossfade(raw, fadeSamples));
+  }
+
+  return buffer;
 }
 
 function createSeamlessStereoBuffer(ctx, seconds, generator, fadeSec = 0.95) {
@@ -202,6 +333,13 @@ function createSoftCeilingCurve(samples = 2048) {
 }
 
 const PENTATONIC_HZ = [587.33, 659.25, 783.99, 880.0, 987.77, 1174.66, 1318.51];
+// Warm F-major cradle pentatonic melody (lower, rounder octave for infant sleep)
+const LULLABY_PHRASE_HZ = [
+  349.23, 440.0, 523.25, 440.0,
+  392.0, 440.0, 587.33, 523.25,
+  440.0, 392.0, 349.23, 523.25,
+  698.46, 587.33, 523.25, 440.0,
+];
 
 export class SoundscapeEngine {
   constructor() {
@@ -210,7 +348,7 @@ export class SoundscapeEngine {
     this.analyser = null;
     this.channels = {};
     this.levels = {};
-    for (const id of CHANNEL_IDS) {
+    for (const id of ALL_CHANNEL_IDS) {
       this.levels[id] = 0;
     }
     this.studio = normalizeStudio(DEFAULT_STUDIO);
@@ -225,6 +363,17 @@ export class SoundscapeEngine {
     this.playbackGain = null;
     this.sessionFadeGain = null;
     this.sessionFadeLevel = 1;
+    this.babySafeEnabled = false;
+    this.babySafeFilter = null;
+    this.babySafeGain = null;
+    this.cryBoostGain = null;
+    this.crySootheEnabled = false;
+    this.crySootheActive = false;
+    this.crySootheStream = null;
+    this.crySootheAnalyser = null;
+    this.crySootheInterval = null;
+    this.crySootheHoldUntilMs = 0;
+    this.onCrySootheChange = null;
     this.lastDriftEnabled = null;
     this.reverbSend = null;
     this.reverbReturn = null;
@@ -256,6 +405,8 @@ export class SoundscapeEngine {
 
     // Schedulers
     this.chimeTimer = null;
+    this.lullabyTimer = null;
+    this.lullabyStep = 0;
     this.thunderTimer = null;
     this.driftTimer = null;
     this.driftStartMs = Date.now();
@@ -323,24 +474,57 @@ export class SoundscapeEngine {
     this.#notifyStateChange();
   }
 
-  resume({ fadeSeconds = 0.22 } = {}) {
+  resume({ fadeSeconds = 0.22, fromZero = false } = {}) {
     this.paused = false;
     this.#clearSuspendTimer();
     if (this.ctx) {
       if (this.ctx.state === 'suspended') {
         this.ctx.resume().catch(() => {});
       }
+      for (const id of ALL_CHANNEL_IDS) {
+        this.#applyChannelGain(id, this.levels[id] || 0, 0.08);
+      }
+      this.#applyStudioToNodes(0.08, { syncDrift: false });
+      if ((this.levels.lullaby || 0) > 0.01 && !this.lullabyTimer) {
+        this.#scheduleLullabyLoop();
+      }
       if (this.playbackGain) {
         const now = this.ctx.currentTime;
+        if (fromZero) {
+          this.playbackGain.gain.cancelScheduledValues(now);
+          this.playbackGain.gain.setValueAtTime(0.001, now);
+        }
         this.#rampParam(this.playbackGain.gain, 1, Math.max(0.02, fadeSeconds / 3), now);
       }
     }
     this.#notifyStateChange();
   }
 
-  ensureContext() {
+  softStart(fadeSeconds = 3.6) {
+    this.paused = false;
+    this.#clearSuspendTimer();
+    const ctx = this.ensureContext();
+    if (ctx) {
+      for (const id of ALL_CHANNEL_IDS) {
+        this.#applyChannelGain(id, this.levels[id] || 0, 0.08);
+      }
+      this.#applyStudioToNodes(0.08, { syncDrift: false });
+      if ((this.levels.lullaby || 0) > 0.01 && !this.lullabyTimer) {
+        this.#scheduleLullabyLoop();
+      }
+      if (this.playbackGain) {
+        const now = ctx.currentTime;
+        this.playbackGain.gain.cancelScheduledValues(now);
+        this.playbackGain.gain.setValueAtTime(0.001, now);
+        this.#rampParam(this.playbackGain.gain, 1, Math.max(0.05, fadeSeconds / 3), now);
+      }
+    }
+    this.#notifyStateChange();
+  }
+
+  ensureContext({ allowWhilePaused = false } = {}) {
     if (this.ctx) {
-      if (this.ctx.state === 'suspended') {
+      if (this.ctx.state === 'suspended' && (!this.paused || allowWhilePaused)) {
         this.ctx.resume().catch(() => {});
       }
       return this.ctx;
@@ -385,12 +569,28 @@ export class SoundscapeEngine {
     sessionFadeGain.gain.value = this.sessionFadeLevel;
     sessionFadeGain.connect(playbackGain);
 
+    // Baby-Safe Audio Guard (warm high-cut + gentle output ceiling, transparent in Focus mode)
+    const babySafeFilter = ctx.createBiquadFilter();
+    babySafeFilter.type = 'lowpass';
+    babySafeFilter.frequency.value = this.babySafeEnabled ? 3800 : 20000;
+    babySafeFilter.Q.value = 0.6;
+
+    const babySafeGain = ctx.createGain();
+    babySafeGain.gain.value = this.babySafeEnabled ? 0.72 : 1;
+
+    const cryBoostGain = ctx.createGain();
+    cryBoostGain.gain.value = 1;
+
+    babySafeFilter.connect(babySafeGain);
+    babySafeGain.connect(cryBoostGain);
+    cryBoostGain.connect(sessionFadeGain);
+
     masterGain.connect(limiter);
     limiter.connect(softCeiling);
     softCeiling.connect(analyser);
     analyser.connect(ctx.destination);
 
-    // 3-Band Mastering EQ -> Speaker Focus Pulse -> Session Fade -> Master
+    // 3-Band Mastering EQ -> Speaker Focus Pulse -> Baby-Safe Guard -> Session Fade -> Master
     const eqLow = ctx.createBiquadFilter();
     eqLow.type = 'lowshelf';
     eqLow.frequency.value = 120;
@@ -421,7 +621,7 @@ export class SoundscapeEngine {
     eqLow.connect(eqMid);
     eqMid.connect(eqHigh);
     eqHigh.connect(pulseGain);
-    pulseGain.connect(sessionFadeGain);
+    pulseGain.connect(babySafeFilter);
 
     // Mid-Side (M/S) Stereo Width Matrix -> EQ
     const widthInput = ctx.createGain();
@@ -487,6 +687,9 @@ export class SoundscapeEngine {
     this.masterGain = masterGain;
     this.playbackGain = playbackGain;
     this.sessionFadeGain = sessionFadeGain;
+    this.babySafeFilter = babySafeFilter;
+    this.babySafeGain = babySafeGain;
+    this.cryBoostGain = cryBoostGain;
     this.analyser = analyser;
     this.reverbSend = reverbSend;
     this.reverbReturn = reverbReturn;
@@ -504,7 +707,9 @@ export class SoundscapeEngine {
     const pinkB = createSeamlessStereoBuffer(ctx, 17, generatePinkRaw, 0.95);
     const brownA = createSeamlessStereoBuffer(ctx, 11, generateBrownRaw, 0.95);
     const brownB = createSeamlessStereoBuffer(ctx, 19, generateBrownRaw, 1.05);
+    const whiteA = createSeamlessStereoBuffer(ctx, 15, generateWhiteRaw, 0.9);
 
+    // Focus soundscape channels (8)
     this.#initRain(ctx, dryBus, reverbSend, pinkA, pinkB);
     this.#initThunder(ctx, dryBus, reverbSend, brownA, brownB);
     this.#initWind(ctx, dryBus, reverbSend, pinkB, pinkA);
@@ -513,10 +718,21 @@ export class SoundscapeEngine {
     this.#initHearth(ctx, dryBus, reverbSend, pinkB, brownB);
     this.#initDrone(ctx, dryBus, reverbSend);
     this.#initChimes(ctx, dryBus, reverbSend);
+
+    // Infant Sleep soundscape channels (8)
+    this.#initWhite(ctx, dryBus, reverbSend, whiteA);
+    this.#initPink(ctx, dryBus, reverbSend, pinkB);
+    this.#initWomb(ctx, dryBus, reverbSend, brownB, pinkA);
+    this.#initHeartbeat(ctx, dryBus, reverbSend);
+    this.#initShush(ctx, dryBus, reverbSend);
+    this.#initFan(ctx, dryBus, reverbSend, pinkA, brownA);
+    this.#initCar(ctx, dryBus, reverbSend, brownA, pinkB, whiteA);
+    this.#initLullaby(ctx, dryBus, reverbSend);
+
     this.#initNoiseMask(ctx, eqLow, pinkA, brownA);
     this.#initBinaural(ctx, sessionFadeGain);
 
-    for (const id of CHANNEL_IDS) {
+    for (const id of ALL_CHANNEL_IDS) {
       this.#applyChannelGain(id, this.levels[id] || 0, 0.04);
     }
     this.#applyStudioToNodes(0.04, { syncDrift: false });
@@ -525,6 +741,9 @@ export class SoundscapeEngine {
 
     this.#scheduleThunderLoop();
     this.#scheduleChimeLoop();
+    if (this.levels.lullaby > 0.01) {
+      this.#scheduleLullabyLoop();
+    }
 
     return ctx;
   }
@@ -1044,6 +1263,435 @@ export class SoundscapeEngine {
     this.channels.chimes = { gain, maxGain: 0.33 };
   }
 
+  #initWhite(ctx, dryBus, reverbSend, whiteBuf) {
+    const src = ctx.createBufferSource();
+    src.buffer = whiteBuf;
+    src.loop = true;
+    src.playbackRate.value = 1.003;
+
+    // Silky broadband static: remove sub rumble & harsh ultra-high digital sibilance
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 55;
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 6200;
+    lp.Q.value = 0.55;
+
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+
+    const sendGain = ctx.createGain();
+    sendGain.gain.value = 0.12;
+
+    src.connect(hp);
+    hp.connect(lp);
+    lp.connect(gain);
+    gain.connect(dryBus);
+    gain.connect(sendGain);
+    sendGain.connect(reverbSend);
+
+    src.start(0, 1.7);
+    this.channels.white = { gain, maxGain: 0.34 };
+  }
+
+  #initPink(ctx, dryBus, reverbSend, pinkBuf) {
+    const src = ctx.createBufferSource();
+    src.buffer = pinkBuf;
+    src.loop = true;
+    src.playbackRate.value = 0.977;
+
+    // Warm 1/f nursery masking blanket
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 42;
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 3800;
+    lp.Q.value = 0.55;
+
+    const warmth = ctx.createBiquadFilter();
+    warmth.type = 'lowshelf';
+    warmth.frequency.value = 220;
+    warmth.gain.value = 1.5;
+
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+
+    const sendGain = ctx.createGain();
+    sendGain.gain.value = 0.18;
+
+    src.connect(hp);
+    hp.connect(lp);
+    lp.connect(warmth);
+    warmth.connect(gain);
+    gain.connect(dryBus);
+    gain.connect(sendGain);
+    sendGain.connect(reverbSend);
+
+    src.start(0, 2.9);
+    this.channels.pink = { gain, maxGain: 0.46 };
+  }
+
+  #initWomb(ctx, dryBus, reverbSend, brownBuf, pinkBuf) {
+    // Layer 1: Deep muffled placental blood-flow whoosh
+    const deepSrc = ctx.createBufferSource();
+    deepSrc.buffer = brownBuf;
+    deepSrc.loop = true;
+    deepSrc.playbackRate.value = 0.961;
+
+    const deepHP = ctx.createBiquadFilter();
+    deepHP.type = 'highpass';
+    deepHP.frequency.value = 28;
+
+    const deepLP = ctx.createBiquadFilter();
+    deepLP.type = 'lowpass';
+    deepLP.frequency.value = 155;
+    deepLP.Q.value = 0.85;
+
+    // Slow maternal breathing tilt on filter cutoff
+    const breathLfo = ctx.createOscillator();
+    breathLfo.type = 'sine';
+    breathLfo.frequency.value = 0.18;
+    const breathDepth = ctx.createGain();
+    breathDepth.gain.value = 32;
+    breathLfo.connect(breathDepth);
+    breathDepth.connect(deepLP.frequency);
+
+    // Subtle ~68 BPM vascular whoosh pulse
+    const pulseEnv = ctx.createGain();
+    pulseEnv.gain.value = 0.78;
+    const pulseLfo = ctx.createOscillator();
+    pulseLfo.type = 'sine';
+    pulseLfo.frequency.value = 1.13;
+    const pulseAmp = ctx.createGain();
+    pulseAmp.gain.value = 0.14;
+    pulseLfo.connect(pulseAmp);
+    pulseAmp.connect(pulseEnv.gain);
+
+    // Layer 2: Soft amniotic mid-low hush
+    const hushSrc = ctx.createBufferSource();
+    hushSrc.buffer = pinkBuf;
+    hushSrc.loop = true;
+    hushSrc.playbackRate.value = 0.947;
+
+    const hushBP = ctx.createBiquadFilter();
+    hushBP.type = 'bandpass';
+    hushBP.frequency.value = 210;
+    hushBP.Q.value = 0.8;
+
+    const hushGain = ctx.createGain();
+    hushGain.gain.value = 0.26;
+
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+
+    const sendGain = ctx.createGain();
+    sendGain.gain.value = 0.22;
+
+    deepSrc.connect(deepHP);
+    deepHP.connect(deepLP);
+    deepLP.connect(pulseEnv);
+    pulseEnv.connect(gain);
+
+    hushSrc.connect(hushBP);
+    hushBP.connect(hushGain);
+    hushGain.connect(gain);
+
+    gain.connect(dryBus);
+    gain.connect(sendGain);
+    sendGain.connect(reverbSend);
+
+    deepSrc.start(0, 1.9);
+    hushSrc.start(0, 3.4);
+    breathLfo.start();
+    pulseLfo.start();
+    this.channels.womb = { gain, maxGain: 0.62 };
+  }
+
+  #initHeartbeat(ctx, dryBus, reverbSend) {
+    // Pure sample-accurate looped ~68 BPM maternal lub-dub (zero JS timer jitter on lock screen)
+    const src = ctx.createBufferSource();
+    src.buffer = createHeartbeatBuffer(ctx);
+    src.loop = true;
+    src.playbackRate.value = 1.0;
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 165;
+    lp.Q.value = 0.7;
+
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 26;
+
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+
+    const sendGain = ctx.createGain();
+    sendGain.gain.value = 0.28;
+
+    src.connect(hp);
+    hp.connect(lp);
+    lp.connect(gain);
+    gain.connect(dryBus);
+    gain.connect(sendGain);
+    sendGain.connect(reverbSend);
+
+    src.start(0, 0.35);
+    this.channels.heartbeat = { gain, maxGain: 0.68 };
+  }
+
+  #initShush(ctx, dryBus, reverbSend) {
+    // Pure sample-accurate looped 8-breath parent "shhh..." cadence (immune to mobile timer throttling)
+    const src = ctx.createBufferSource();
+    src.buffer = createShushBuffer(ctx);
+    src.loop = true;
+    src.playbackRate.value = 1.0;
+
+    // 3-formant human "shhh" vocal cavity shaping
+    const mainFormant = ctx.createBiquadFilter();
+    mainFormant.type = 'bandpass';
+    mainFormant.frequency.value = 1650;
+    mainFormant.Q.value = 1.15;
+    const mainGain = ctx.createGain();
+    mainGain.gain.value = 0.85;
+
+    const airFormant = ctx.createBiquadFilter();
+    airFormant.type = 'bandpass';
+    airFormant.frequency.value = 2850;
+    airFormant.Q.value = 0.95;
+    const airGain = ctx.createGain();
+    airGain.gain.value = 0.42;
+
+    const bodyFormant = ctx.createBiquadFilter();
+    bodyFormant.type = 'bandpass';
+    bodyFormant.frequency.value = 620;
+    bodyFormant.Q.value = 0.9;
+    const bodyGain = ctx.createGain();
+    bodyGain.gain.value = 0.38;
+
+    const masterLP = ctx.createBiquadFilter();
+    masterLP.type = 'lowpass';
+    masterLP.frequency.value = 4200;
+
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+
+    const sendGain = ctx.createGain();
+    sendGain.gain.value = 0.32;
+
+    src.connect(mainFormant);
+    mainFormant.connect(mainGain);
+    mainGain.connect(masterLP);
+
+    src.connect(airFormant);
+    airFormant.connect(airGain);
+    airGain.connect(masterLP);
+
+    src.connect(bodyFormant);
+    bodyFormant.connect(bodyGain);
+    bodyGain.connect(masterLP);
+
+    masterLP.connect(gain);
+    gain.connect(dryBus);
+    gain.connect(sendGain);
+    sendGain.connect(reverbSend);
+
+    src.start(0, 0.65);
+    this.channels.shush = { gain, maxGain: 0.56 };
+  }
+
+  #initFan(ctx, dryBus, reverbSend, pinkBuf, brownBuf) {
+    // Layer 1: Steady bedroom box fan airflow
+    const airSrc = ctx.createBufferSource();
+    airSrc.buffer = pinkBuf;
+    airSrc.loop = true;
+    airSrc.playbackRate.value = 0.983;
+
+    const airHP = ctx.createBiquadFilter();
+    airHP.type = 'highpass';
+    airHP.frequency.value = 90;
+
+    const airLP = ctx.createBiquadFilter();
+    airLP.type = 'lowpass';
+    airLP.frequency.value = 1350;
+    airLP.Q.value = 0.6;
+
+    const airEnv = ctx.createGain();
+    airEnv.gain.value = 0.72;
+
+    // Very subtle fan blade passing modulation so airflow feels alive, not static
+    const bladeLfo = ctx.createOscillator();
+    bladeLfo.type = 'sine';
+    bladeLfo.frequency.value = 14.5;
+    const bladeDepth = ctx.createGain();
+    bladeDepth.gain.value = 0.025;
+    bladeLfo.connect(bladeDepth);
+    bladeDepth.connect(airEnv.gain);
+
+    // Layer 2: Cozy motor cabinet hum
+    const motorSrc = ctx.createBufferSource();
+    motorSrc.buffer = brownBuf;
+    motorSrc.loop = true;
+    motorSrc.playbackRate.value = 0.991;
+
+    const motorBP = ctx.createBiquadFilter();
+    motorBP.type = 'bandpass';
+    motorBP.frequency.value = 115;
+    motorBP.Q.value = 1.1;
+
+    const motorGain = ctx.createGain();
+    motorGain.gain.value = 0.48;
+
+    const humOsc = ctx.createOscillator();
+    humOsc.type = 'sine';
+    humOsc.frequency.value = 118;
+    const humGain = ctx.createGain();
+    humGain.gain.value = 0.024;
+
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+
+    const sendGain = ctx.createGain();
+    sendGain.gain.value = 0.18;
+
+    airSrc.connect(airHP);
+    airHP.connect(airLP);
+    airLP.connect(airEnv);
+    airEnv.connect(gain);
+
+    motorSrc.connect(motorBP);
+    motorBP.connect(motorGain);
+    motorGain.connect(gain);
+
+    humOsc.connect(humGain);
+    humGain.connect(gain);
+
+    gain.connect(dryBus);
+    gain.connect(sendGain);
+    sendGain.connect(reverbSend);
+
+    airSrc.start(0, 4.9);
+    motorSrc.start(0, 3.8);
+    bladeLfo.start();
+    humOsc.start();
+    this.channels.fan = { gain, maxGain: 0.52 };
+  }
+
+  #initCar(ctx, dryBus, reverbSend, brownBuf, pinkBuf, whiteBuf) {
+    // Layer 1: Smooth night cabin engine & suspension rumble
+    const cabinSrc = ctx.createBufferSource();
+    cabinSrc.buffer = brownBuf;
+    cabinSrc.loop = true;
+    cabinSrc.playbackRate.value = 0.957;
+
+    const cabinHP = ctx.createBiquadFilter();
+    cabinHP.type = 'highpass';
+    cabinHP.frequency.value = 30;
+
+    const cabinLP = ctx.createBiquadFilter();
+    cabinLP.type = 'lowpass';
+    cabinLP.frequency.value = 145;
+    cabinLP.Q.value = 0.8;
+
+    const cabinGain = ctx.createGain();
+    cabinGain.gain.value = 0.78;
+
+    // Layer 2: Velvety tire-on-asphalt highway wash with gentle road sway
+    const roadSrc = ctx.createBufferSource();
+    roadSrc.buffer = pinkBuf;
+    roadSrc.loop = true;
+    roadSrc.playbackRate.value = 1.011;
+
+    const roadBP = ctx.createBiquadFilter();
+    roadBP.type = 'bandpass';
+    roadBP.frequency.value = 420;
+    roadBP.Q.value = 0.65;
+
+    const roadGain = ctx.createGain();
+    roadGain.gain.value = 0.36;
+
+    const swayA = ctx.createOscillator();
+    swayA.frequency.value = 0.13;
+    const swayAGain = ctx.createGain();
+    swayAGain.gain.value = 55;
+    swayA.connect(swayAGain);
+    swayAGain.connect(roadBP.frequency);
+
+    const swayB = ctx.createOscillator();
+    swayB.frequency.value = 0.071;
+    const swayBGain = ctx.createGain();
+    swayBGain.gain.value = 32;
+    swayB.connect(swayBGain);
+    swayBGain.connect(roadBP.frequency);
+
+    // Layer 3: Subtle window air seal whisper
+    const airSrc = ctx.createBufferSource();
+    airSrc.buffer = whiteBuf;
+    airSrc.loop = true;
+    airSrc.playbackRate.value = 0.971;
+
+    const airBP = ctx.createBiquadFilter();
+    airBP.type = 'bandpass';
+    airBP.frequency.value = 1150;
+    airBP.Q.value = 0.9;
+
+    const airGain = ctx.createGain();
+    airGain.gain.value = 0.055;
+
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+
+    const sendGain = ctx.createGain();
+    sendGain.gain.value = 0.15;
+
+    cabinSrc.connect(cabinHP);
+    cabinHP.connect(cabinLP);
+    cabinLP.connect(cabinGain);
+    cabinGain.connect(gain);
+
+    roadSrc.connect(roadBP);
+    roadBP.connect(roadGain);
+    roadGain.connect(gain);
+
+    airSrc.connect(airBP);
+    airBP.connect(airGain);
+    airGain.connect(gain);
+
+    gain.connect(dryBus);
+    gain.connect(sendGain);
+    sendGain.connect(reverbSend);
+
+    cabinSrc.start(0, 5.1);
+    roadSrc.start(0, 8.2);
+    airSrc.start(0, 7.3);
+    swayA.start();
+    swayB.start();
+    this.channels.car = { gain, maxGain: 0.58 };
+  }
+
+  #initLullaby(ctx, dryBus, reverbSend) {
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 1800;
+    lp.Q.value = 0.6;
+
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+
+    const sendGain = ctx.createGain();
+    sendGain.gain.value = 0.88;
+
+    lp.connect(gain);
+    gain.connect(dryBus);
+    gain.connect(sendGain);
+    sendGain.connect(reverbSend);
+    this.channels.lullaby = { gain, input: lp, maxGain: 0.30 };
+  }
+
   #initNoiseMask(ctx, eqLow, pinkBuf, brownBuf) {
     const pinkSrc = ctx.createBufferSource();
     pinkSrc.buffer = pinkBuf;
@@ -1190,6 +1838,90 @@ export class SoundscapeEngine {
     }, delayMs);
   }
 
+  #triggerLullabyNote() {
+    if (!this.ctx || !this.channels.lullaby) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const idx = this.lullabyStep % LULLABY_PHRASE_HZ.length;
+    this.lullabyStep++;
+    const baseFreq = LULLABY_PHRASE_HZ[idx];
+    const panVal = Math.sin(idx * 0.9) * 0.28;
+    const velocity = 0.72 + Math.random() * 0.2;
+    const dest = this.channels.lullaby.input || this.channels.lullaby.gain;
+
+    let target = dest;
+    let panner = null;
+    if (typeof ctx.createStereoPanner === 'function') {
+      panner = ctx.createStereoPanner();
+      panner.pan.value = panVal;
+      panner.connect(dest);
+      target = panner;
+    }
+
+    // Felt-hammer celesta / warm cradle music box partials
+    const partials = [
+      { mult: 1.0, amp: 0.34 * velocity, decay: 3.4 },
+      { mult: 2.0, amp: 0.075 * velocity, decay: 1.9 },
+      { mult: 0.5, amp: 0.055 * velocity, decay: 2.6 },
+    ];
+
+    let remaining = partials.length;
+    partials.forEach(({ mult, amp, decay }) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(baseFreq * mult, now);
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.exponentialRampToValueAtTime(amp, now + 0.032);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + decay);
+
+      osc.connect(g);
+      g.connect(target);
+      osc.onended = () => {
+        try {
+          osc.disconnect();
+          g.disconnect();
+          remaining--;
+          if (remaining === 0 && panner) panner.disconnect();
+        } catch {
+          // Ignore already disconnected nodes
+        }
+      };
+      osc.start(now);
+      osc.stop(now + decay + 0.08);
+    });
+  }
+
+  #clearLullabyLoop() {
+    if (this.lullabyTimer) {
+      clearTimeout(this.lullabyTimer);
+      this.lullabyTimer = null;
+    }
+  }
+
+  #scheduleLullabyLoop() {
+    this.#clearLullabyLoop();
+    if ((this.levels.lullaby || 0) <= 0.01) return;
+    const isPhraseEnd = this.lullabyStep > 0 && this.lullabyStep % 4 === 0;
+    const delayMs = isPhraseEnd ? 2800 + Math.random() * 900 : 1450 + Math.random() * 550;
+    this.lullabyTimer = setTimeout(() => {
+      this.lullabyTimer = null;
+      if (
+        this.ctx &&
+        this.ctx.state === 'running' &&
+        !this.paused &&
+        this.levels.lullaby > 0.01 &&
+        !this.muted
+      ) {
+        this.#triggerLullabyNote();
+      }
+      if ((this.levels.lullaby || 0) > 0.01) {
+        this.#scheduleLullabyLoop();
+      }
+    }, delayMs);
+  }
+
   #getDriftMultiplier(id) {
     if (!this.studio.drift) return 1;
     const cfg = DRIFT_CONFIG[id];
@@ -1206,7 +1938,7 @@ export class SoundscapeEngine {
     }
     if (!this.studio.drift) {
       if (applyStaticGains) {
-        for (const id of CHANNEL_IDS) {
+        for (const id of ALL_CHANNEL_IDS) {
           this.#applyChannelGain(id, this.levels[id] || 0, 0.45);
         }
       }
@@ -1214,7 +1946,7 @@ export class SoundscapeEngine {
     }
     this.driftTimer = setInterval(() => {
       if (!this.ctx || this.ctx.state !== 'running' || this.paused || this.muted) return;
-      for (const id of CHANNEL_IDS) {
+      for (const id of ALL_CHANNEL_IDS) {
         if ((this.levels[id] || 0) > 0) {
           this.#applyChannelGain(id, this.levels[id], 0.9);
         }
@@ -1302,6 +2034,102 @@ export class SoundscapeEngine {
     this.#rampParam(this.sessionFadeGain.gain, this.sessionFadeLevel, Math.max(0.03, rampSeconds / 3), now);
   }
 
+  setBabySafeMode(enabled) {
+    this.babySafeEnabled = Boolean(enabled);
+    if (!this.ctx || !this.babySafeFilter || !this.babySafeGain) return;
+    const now = this.ctx.currentTime;
+    this.#rampParam(this.babySafeFilter.frequency, this.babySafeEnabled ? 3800 : 20000, 0.12, now);
+    this.#rampParam(this.babySafeGain.gain, this.babySafeEnabled ? 0.72 : 1, 0.12, now);
+  }
+
+  async enableCrySoothe() {
+    this.stopCrySoothe();
+    this.stopAdaptiveMask();
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      return { ok: false, reason: 'Microphone API unavailable in this browser' };
+    }
+    try {
+      const ctx = this.ensureContext();
+      if (!ctx) return { ok: false, reason: 'AudioContext unavailable' };
+
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: false,
+          autoGainControl: false,
+        },
+      });
+
+      const micSource = ctx.createMediaStreamSource(stream);
+      const meter = ctx.createAnalyser();
+      meter.fftSize = 512;
+      // Isolated local RMS meter: NEVER routed to speakers, NEVER recorded
+      micSource.connect(meter);
+
+      const timeBuf = new Float32Array(meter.fftSize);
+      this.crySootheStream = stream;
+      this.crySootheAnalyser = meter;
+      this.crySootheEnabled = true;
+      this.crySootheActive = false;
+      this.crySootheHoldUntilMs = 0;
+
+      this.crySootheInterval = setInterval(() => {
+        if (!this.crySootheAnalyser || !this.crySootheEnabled || this.paused) return;
+        this.crySootheAnalyser.getFloatTimeDomainData(timeBuf);
+        let sumSq = 0;
+        for (let i = 0; i < timeBuf.length; i++) {
+          sumSq += timeBuf[i] * timeBuf[i];
+        }
+        const rms = Math.sqrt(sumSq / timeBuf.length);
+        const nowMs = Date.now();
+        if (rms > 0.045) {
+          this.crySootheHoldUntilMs = nowMs + 35000;
+        }
+        const shouldBoost = nowMs < this.crySootheHoldUntilMs;
+        if (shouldBoost !== this.crySootheActive) {
+          this.crySootheActive = shouldBoost;
+          if (this.ctx && this.cryBoostGain) {
+            this.#rampParam(
+              this.cryBoostGain.gain,
+              shouldBoost ? 1.28 : 1.0,
+              shouldBoost ? 0.65 : 3.2,
+              this.ctx.currentTime
+            );
+          }
+          if (typeof this.onCrySootheChange === 'function') {
+            this.onCrySootheChange(shouldBoost);
+          }
+        }
+      }, 300);
+
+      return { ok: true };
+    } catch {
+      return { ok: false, reason: 'Microphone permission denied' };
+    }
+  }
+
+  stopCrySoothe() {
+    if (this.crySootheInterval) {
+      clearInterval(this.crySootheInterval);
+      this.crySootheInterval = null;
+    }
+    if (this.crySootheStream) {
+      this.crySootheStream.getTracks().forEach((track) => track.stop());
+      this.crySootheStream = null;
+    }
+    this.crySootheAnalyser = null;
+    this.crySootheEnabled = false;
+    const wasActive = this.crySootheActive;
+    this.crySootheActive = false;
+    this.crySootheHoldUntilMs = 0;
+    if (this.ctx && this.cryBoostGain) {
+      this.#rampParam(this.cryBoostGain.gain, 1.0, 0.35, this.ctx.currentTime);
+    }
+    if (wasActive && typeof this.onCrySootheChange === 'function') {
+      this.onCrySootheChange(false);
+    }
+  }
+
   setCircadianNight(isNight) {
     this.nightWarmth = Boolean(isNight);
     if (!this.ctx || !this.droneFilter) return;
@@ -1343,6 +2171,7 @@ export class SoundscapeEngine {
 
   async enableAdaptiveMask() {
     this.stopAdaptiveMask();
+    this.stopCrySoothe();
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       return { ok: false, reason: 'Microphone API unavailable in this browser' };
     }
@@ -1463,6 +2292,39 @@ export class SoundscapeEngine {
         }
       }, 80);
     }
+    if (id === 'lullaby') {
+      if (clamped > 0.01 && this.ctx) {
+        if (!this.lullabyTimer) this.#scheduleLullabyLoop();
+        if (triggerImmediateChime && prev === 0 && !this.muted && !this.paused) {
+          setTimeout(() => {
+            if (this.levels.lullaby > 0 && !this.muted && !this.paused) {
+              this.#triggerLullabyNote();
+            }
+          }, 80);
+        }
+      } else if (clamped <= 0.01) {
+        this.#clearLullabyLoop();
+      }
+    }
+  }
+
+  dispose() {
+    if (this.thunderTimer) {
+      clearTimeout(this.thunderTimer);
+      this.thunderTimer = null;
+    }
+    if (this.chimeTimer) {
+      clearTimeout(this.chimeTimer);
+      this.chimeTimer = null;
+    }
+    this.#clearLullabyLoop();
+    if (this.driftTimer) {
+      clearInterval(this.driftTimer);
+      this.driftTimer = null;
+    }
+    this.#clearSuspendTimer();
+    this.stopAdaptiveMask();
+    this.stopCrySoothe();
   }
 
   setMasterVolume(normalizedLevel) {
@@ -1481,7 +2343,7 @@ export class SoundscapeEngine {
 
   playCompletionSound(style = 'bowl') {
     if (style === 'off' || this.muted) return;
-    const ctx = this.ensureContext();
+    const ctx = this.ensureContext({ allowWhilePaused: true });
     if (!ctx) return;
 
     const now = ctx.currentTime;

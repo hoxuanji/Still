@@ -18,6 +18,24 @@ import {
   getRemainingSeconds,
   getProgressRatio,
 } from './timer.js';
+import {
+  SLEEP_PRESETS,
+  SLEEP_FADE_OPTIONS,
+  DEFAULT_SLEEP_FADE_MINUTES,
+  normalizeSleepFadeMinutes,
+  formatSleepTime,
+  createSleepTimerState,
+  selectSleepPreset,
+  adjustSleepMinutes,
+  parseSleepTimeInput,
+  setSleepDurationSeconds,
+  resetSleepTimer,
+  toggleSleepRunning,
+  syncSleepTimer,
+  getSleepDisplaySeconds,
+  getSleepProgressRatio,
+  getSleepFadeRatio,
+} from './sleep.js';
 import { BREATH_PATTERNS, getBreathFrame } from './breath.js';
 import {
   sanitizeSessions,
@@ -28,7 +46,14 @@ import {
 } from './history.js';
 import {
   CHANNELS,
+  SLEEP_CHANNELS,
+  CHANNEL_IDS,
+  SLEEP_CHANNEL_IDS,
   SCENES,
+  SLEEP_SCENES,
+  getChannelsForMode,
+  getChannelIdsForMode,
+  getScenesForMode,
   EQ_PRESETS,
   MASK_MODES,
   BINAURAL_MODES,
@@ -42,21 +67,26 @@ import {
   countActiveChannels,
   encodeMixHash,
   decodeMixHash,
+  decodeSleepMixHash,
   sanitizeCustomScenes,
 } from './mix.js';
 import { CHANNEL_ICONS, ACTION_ICONS } from './icons.js';
 import { SoundscapeEngine } from './audio.js';
 
 const STORAGE_KEYS = {
+  appMode: 'still.appMode',
   theme: 'still.theme',
   intention: 'still.intention',
   notes: 'still.notes',
   sessions: 'still.sessions',
   mix: 'still.mix',
+  sleepMix: 'still.sleepMix',
   studio: 'still.studio',
   customScenes: 'still.customScenes',
+  sleepCustomScenes: 'still.sleepCustomScenes',
   masterVolume: 'still.masterVolume',
   prefs: 'still.prefs',
+  sleepPrefs: 'still.sleepPrefs',
 };
 
 const THEMES = [
@@ -85,6 +115,12 @@ const FADE_WINDOW_MS = 15000;
 const els = {
   metaThemeColor: document.getElementById('meta-theme-color'),
   brandMark: document.getElementById('brand-mark'),
+  modeFocusBtn: document.getElementById('mode-focus-btn'),
+  modeSleepBtn: document.getElementById('mode-sleep-btn'),
+  nurseryDimBtn: document.getElementById('nursery-dim-btn'),
+  nurseryDimIcon: document.getElementById('nursery-dim-icon'),
+  touchLockBtn: document.getElementById('touch-lock-btn'),
+  touchLockIcon: document.getElementById('touch-lock-icon'),
   dialWrap: document.getElementById('dial-wrap'),
   dialTicks: document.getElementById('dial-ticks'),
   dialProgress: document.getElementById('dial-progress'),
@@ -101,9 +137,20 @@ const els = {
   nextCycleBtn: document.getElementById('next-cycle-btn'),
   minusMin: document.getElementById('minus-min'),
   plusMin: document.getElementById('plus-min'),
-  presetButtons: Array.from(document.querySelectorAll('.preset-btn')),
+  presetButtons: Array.from(document.querySelectorAll('#focus-preset-bar .preset-btn')),
+  sleepPresetButtons: Array.from(document.querySelectorAll('#sleep-preset-bar .sleep-preset-btn')),
   intentionInput: document.getElementById('intention-input'),
   intentionClear: document.getElementById('intention-clear'),
+  babySafeBtn: document.getElementById('baby-safe-btn'),
+  babySafeIcon: document.getElementById('baby-safe-icon'),
+  sleepFadeBtn: document.getElementById('sleep-fade-btn'),
+  sleepFadeLabel: document.getElementById('sleep-fade-label'),
+  wakeLockBtn: document.getElementById('wake-lock-btn'),
+  wakeLockLabel: document.getElementById('wake-lock-label'),
+  crySootheBtn: document.getElementById('cry-soothe-btn'),
+  crySootheIcon: document.getElementById('cry-soothe-icon'),
+  crySootheLabel: document.getElementById('cry-soothe-label'),
+  nurseryTip: document.getElementById('nursery-tip'),
   tallyBtn: document.getElementById('tally-btn'),
   tallyDots: document.getElementById('tally-dots'),
   tallyLabel: document.getElementById('tally-label'),
@@ -112,6 +159,8 @@ const els = {
   themeLabel: document.getElementById('theme-label'),
   notesBtn: document.getElementById('notes-btn'),
   settingsBtn: document.getElementById('settings-btn'),
+  mixerTitle: document.getElementById('mixer-title'),
+  footNote: document.getElementById('foot-note'),
   activeBadge: document.getElementById('active-badge'),
   resumeAudioBtn: document.getElementById('resume-audio-btn'),
   masterVolume: document.getElementById('master-volume'),
@@ -167,6 +216,13 @@ const els = {
   prefAutoCycle: document.getElementById('pref-auto-cycle'),
   prefNotifications: document.getElementById('pref-notifications'),
   notifDesc: document.getElementById('notif-desc'),
+  touchLockOverlay: document.getElementById('touch-lock-overlay'),
+  lockBadgeIcon: document.getElementById('lock-badge-icon'),
+  lockTimeDisplay: document.getElementById('lock-time-display'),
+  lockStatusLabel: document.getElementById('lock-status-label'),
+  unlockHoldBtn: document.getElementById('unlock-hold-btn'),
+  unlockHoldFill: document.getElementById('unlock-hold-fill'),
+  unlockHoldLabel: document.getElementById('unlock-hold-label'),
   toast: document.getElementById('toast'),
 };
 
@@ -198,9 +254,18 @@ let prefs = {
   durations: normalizeDurations(storedPrefs?.durations || DEFAULT_DURATIONS),
 };
 
+const storedSleepPrefs = readStorage(STORAGE_KEYS.sleepPrefs, {});
+let sleepPrefs = {
+  babySafe: storedSleepPrefs?.babySafe !== undefined ? Boolean(storedSleepPrefs.babySafe) : true,
+  fadeMinutes: normalizeSleepFadeMinutes(storedSleepPrefs?.fadeMinutes ?? DEFAULT_SLEEP_FADE_MINUTES),
+  nurseryDim: Boolean(storedSleepPrefs?.nurseryDim),
+};
+
 const audio = new SoundscapeEngine();
+let appMode = 'focus'; // 'focus' | 'sleep'
 let timer = createTimerState('focus', prefs.durations);
-let deskMode = 'timer'; // 'timer' | 'breathe'
+let sleepTimer = createSleepTimerState('continuous');
+let deskMode = 'timer'; // 'timer' | 'breathe' (Focus mode only)
 let editingTime = false;
 let timeEditInitialValue = '';
 let breathPatternId = 'box';
@@ -214,9 +279,22 @@ let tickerId = null;
 let toastTimer = null;
 let spectrumRafId = null;
 let zenMode = false;
+let touchLocked = false;
+let unlockHoldTimerId = null;
+let unlockHoldStartMs = 0;
+const UNLOCK_HOLD_MS = 1000;
+let wakeLockSentinel = null;
+let wakeLockWanted = false;
 
 let sessions = sanitizeSessions(readStorage(STORAGE_KEYS.sessions, []));
-let customScenes = sanitizeCustomScenes(readStorage(STORAGE_KEYS.customScenes, []));
+let customScenes = sanitizeCustomScenes(readStorage(STORAGE_KEYS.customScenes, []), CHANNEL_IDS);
+let sleepCustomScenes = sanitizeCustomScenes(
+  readStorage(STORAGE_KEYS.sleepCustomScenes, []),
+  SLEEP_CHANNEL_IDS
+);
+const DEFAULT_SLEEP_MIX = SLEEP_SCENES[2].mix; // Soft white: ready for immediate 1-tap sleep playback
+let focusMix = normalizeMix({}, CHANNEL_IDS);
+let sleepMix = normalizeMix(DEFAULT_SLEEP_MIX, SLEEP_CHANNEL_IDS);
 const rememberedLevels = {};
 
 function showToast(message) {
@@ -269,12 +347,209 @@ function applyTheme(themeId, { persist = true } = {}) {
   const theme = THEMES.find((t) => t.id === mapped) || THEMES[0];
   document.documentElement.setAttribute('data-theme', theme.id);
   els.themeLabel.textContent = theme.label;
-  if (els.metaThemeColor) {
-    els.metaThemeColor.setAttribute('content', theme.metaColor);
-  }
+  syncMetaThemeColor(theme.metaColor);
   if (persist) {
     writeStorage(STORAGE_KEYS.theme, theme.id);
   }
+}
+
+function syncMetaThemeColor(fallbackColor = null) {
+  if (!els.metaThemeColor) return;
+  if (appMode === 'sleep' && sleepPrefs.nurseryDim) {
+    els.metaThemeColor.setAttribute('content', '#070303');
+    return;
+  }
+  const current = document.documentElement.getAttribute('data-theme') || 'twilight';
+  const theme = THEMES.find((t) => t.id === current) || THEMES[0];
+  els.metaThemeColor.setAttribute('content', fallbackColor || theme.metaColor);
+}
+
+function saveSleepPrefs() {
+  writeStorage(STORAGE_KEYS.sleepPrefs, sleepPrefs);
+}
+
+function syncNurseryUI() {
+  const dimActive = appMode === 'sleep' && Boolean(sleepPrefs.nurseryDim);
+  document.documentElement.setAttribute('data-nursery-dim', String(dimActive));
+  els.nurseryDimBtn.setAttribute('aria-pressed', String(dimActive));
+  els.nurseryDimBtn.classList.toggle('is-active', dimActive);
+  syncMetaThemeColor();
+
+  els.babySafeBtn.setAttribute('aria-pressed', String(Boolean(sleepPrefs.babySafe)));
+  els.babySafeBtn.classList.toggle('is-active', Boolean(sleepPrefs.babySafe));
+
+  const fadeMins = sleepPrefs.fadeMinutes;
+  els.sleepFadeLabel.textContent = fadeMins > 0 ? `Fade ${fadeMins}m` : 'Fade off';
+  els.sleepFadeBtn.classList.toggle('is-active', fadeMins > 0 && !sleepTimer.continuous);
+  els.sleepFadeBtn.disabled = sleepTimer.continuous;
+
+  const wakeActive = Boolean(wakeLockSentinel);
+  els.wakeLockBtn.setAttribute('aria-pressed', String(wakeActive));
+  els.wakeLockBtn.classList.toggle('is-active', wakeActive);
+  els.wakeLockLabel.textContent = wakeActive ? 'Awake on' : 'Keep awake';
+
+  els.crySootheBtn.setAttribute('aria-pressed', String(Boolean(audio.crySootheEnabled)));
+  els.crySootheBtn.classList.toggle('is-active', Boolean(audio.crySootheEnabled));
+  els.crySootheBtn.classList.toggle('is-soothing', Boolean(audio.crySootheActive));
+  els.crySootheLabel.textContent = audio.crySootheActive ? 'Soothing…' : 'Cry soothe';
+}
+
+async function acquireWakeLock({ silent = false } = {}) {
+  if (!('wakeLock' in navigator) || !navigator.wakeLock?.request) {
+    if (!silent) showToast('Screen Wake Lock unavailable in this browser');
+    wakeLockWanted = false;
+    syncNurseryUI();
+    return false;
+  }
+  try {
+    if (wakeLockSentinel) {
+      await wakeLockSentinel.release().catch(() => {});
+      wakeLockSentinel = null;
+    }
+    const sentinel = await navigator.wakeLock.request('screen');
+    wakeLockSentinel = sentinel;
+    sentinel.addEventListener('release', () => {
+      if (wakeLockSentinel === sentinel) {
+        wakeLockSentinel = null;
+        syncNurseryUI();
+      }
+    });
+    syncNurseryUI();
+    return true;
+  } catch {
+    wakeLockWanted = false;
+    syncNurseryUI();
+    if (!silent) showToast('Could not keep screen awake');
+    return false;
+  }
+}
+
+async function releaseWakeLock() {
+  if (wakeLockSentinel) {
+    const prev = wakeLockSentinel;
+    wakeLockSentinel = null;
+    await prev.release().catch(() => {});
+  }
+  syncNurseryUI();
+}
+
+function updateMediaSession() {
+  if (!('mediaSession' in navigator)) return;
+  try {
+    const isSleep = appMode === 'sleep';
+    const isPlaying = isSleep
+      ? sleepTimer.running || (audio.isRunning() && !audio.paused && !audio.muted)
+      : timer.running || breathRunning || (audio.isRunning() && !audio.paused && !audio.muted);
+
+    if (typeof MediaMetadata === 'function') {
+      const activeScene = findMatchingSceneLabel();
+      const title = isSleep
+        ? activeScene
+          ? `${activeScene} · Infant Sleep`
+          : 'Still · Infant Sleep'
+        : activeScene
+          ? `${activeScene} · Focus`
+          : 'Still · Focus Desk';
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title,
+        artist: isSleep ? 'Still Offline White Noise' : 'Still Soundscape Studio',
+        album: isSleep ? 'Nursery Sleep Soundscape' : 'Quiet Focus Desk',
+      });
+    }
+    navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
+  } catch {
+    // Ignore restricted MediaSession implementations
+  }
+}
+
+function initMediaSessionHandlers() {
+  if (!('mediaSession' in navigator)) return;
+  const safeSet = (action, handler) => {
+    try {
+      navigator.mediaSession.setActionHandler(action, handler);
+    } catch {
+      // Unsupported media action
+    }
+  };
+  safeSet('play', () => {
+    if (appMode === 'sleep') {
+      if (!sleepTimer.running) handleToggle();
+    } else if (deskMode === 'breathe') {
+      if (!breathRunning) handleToggle();
+    } else if (!timer.running) {
+      handleToggle();
+    }
+  });
+  safeSet('pause', () => {
+    if (appMode === 'sleep') {
+      if (sleepTimer.running) handleToggle();
+      else audio.pause({ fadeSeconds: 0.25 });
+    } else if (deskMode === 'breathe') {
+      if (breathRunning) handleToggle();
+    } else if (timer.running) {
+      handleToggle();
+    } else {
+      audio.pause({ fadeSeconds: 0.14 });
+    }
+    updateMediaSession();
+  });
+  safeSet('stop', () => {
+    handleReset();
+    updateMediaSession();
+  });
+}
+
+function updateTouchLockReadout() {
+  if (!touchLocked) return;
+  const secs = getSleepDisplaySeconds(sleepTimer);
+  const formatted = sleepTimer.continuous && !sleepTimer.running && secs === 0
+    ? '∞'
+    : formatSleepTime(secs);
+  els.lockTimeDisplay.textContent = formatted;
+  els.lockStatusLabel.textContent = els.statusTag.textContent || 'Playing · All night';
+}
+
+function setTouchLock(locked) {
+  touchLocked = Boolean(locked);
+  cancelUnlockHold();
+  els.touchLockOverlay.classList.toggle('is-hidden', !touchLocked);
+  document.documentElement.setAttribute('data-touch-locked', String(touchLocked));
+  if (touchLocked) {
+    updateTouchLockReadout();
+    els.unlockHoldBtn.focus();
+  }
+}
+
+function cancelUnlockHold() {
+  if (unlockHoldTimerId !== null) {
+    cancelAnimationFrame(unlockHoldTimerId);
+    unlockHoldTimerId = null;
+  }
+  unlockHoldStartMs = 0;
+  els.unlockHoldFill.style.setProperty('--unlock-progress', '0%');
+  els.unlockHoldLabel.textContent = 'Hold to unlock';
+}
+
+function startUnlockHold() {
+  if (!touchLocked || unlockHoldTimerId !== null) return;
+  unlockHoldStartMs = performance.now();
+  els.unlockHoldLabel.textContent = 'Keep holding…';
+  const tick = () => {
+    if (!touchLocked || !unlockHoldStartMs) {
+      cancelUnlockHold();
+      return;
+    }
+    const elapsed = performance.now() - unlockHoldStartMs;
+    const pct = Math.min(100, (elapsed / UNLOCK_HOLD_MS) * 100);
+    els.unlockHoldFill.style.setProperty('--unlock-progress', `${pct.toFixed(1)}%`);
+    if (elapsed >= UNLOCK_HOLD_MS) {
+      setTouchLock(false);
+      showToast('Screen unlocked');
+      return;
+    }
+    unlockHoldTimerId = requestAnimationFrame(tick);
+  };
+  unlockHoldTimerId = requestAnimationFrame(tick);
 }
 
 function syncCircadian() {
@@ -286,6 +561,11 @@ function syncCircadian() {
 }
 
 function cycleTheme() {
+  if (appMode === 'sleep' && sleepPrefs.nurseryDim) {
+    sleepPrefs.nurseryDim = false;
+    saveSleepPrefs();
+    syncNurseryUI();
+  }
   if (prefs.autoTheme) {
     prefs.autoTheme = false;
     savePrefs();
@@ -380,11 +660,12 @@ function renderBreathFrame(frame = null) {
     setToggleButton('pause', 'Pause');
     document.title = `${frame.phaseLabel} · Still`;
   } else {
+    const isBreathPaused = breathPausedElapsed > 0;
     els.dialWrap.style.setProperty('--breath-scale', '1');
     els.timeDisplay.textContent = pattern.name;
-    els.statusTag.textContent = pattern.label;
+    els.statusTag.textContent = isBreathPaused ? 'Paused' : pattern.label;
     setDialArc(0, false);
-    setToggleButton('play', 'Start');
+    setToggleButton('play', isBreathPaused ? 'Resume' : 'Start');
     document.title = 'Breathe · Still';
   }
 }
@@ -538,7 +819,30 @@ function renderHistoryDialog() {
 }
 
 /* Inline Timer Typing */
+function isSessionPaused() {
+  if (appMode === 'sleep') {
+    if (sleepTimer.continuous) {
+      return !sleepTimer.running && sleepTimer.elapsedMs > 0;
+    }
+    return (
+      !sleepTimer.running &&
+      (sleepTimer.completedCycle || sleepTimer.remainingMs < sleepTimer.durationMs)
+    );
+  }
+  if (deskMode === 'breathe') {
+    return !breathRunning && breathPausedElapsed > 0;
+  }
+  return !timer.running && (timer.completedCycle || timer.remainingMs < timer.durationMs);
+}
+
 function isInActiveSessionFade() {
+  if (appMode === 'sleep') {
+    return Boolean(
+      sleepTimer.running &&
+      !sleepTimer.continuous &&
+      getSleepFadeRatio(sleepTimer, sleepPrefs.fadeMinutes) < 0.999
+    );
+  }
   return Boolean(
     deskMode === 'timer' &&
     timer.running &&
@@ -549,13 +853,30 @@ function isInActiveSessionFade() {
 }
 
 function openTimeEditor() {
-  if (deskMode !== 'timer' || timer.running || editingTime) return;
+  if (editingTime) return;
+  if (appMode === 'sleep') {
+    if (sleepTimer.continuous || sleepTimer.running) return;
+    editingTime = true;
+    const displaySecs = sleepTimer.completedCycle
+      ? Math.round(sleepTimer.durationMs / 1000)
+      : getSleepDisplaySeconds(sleepTimer);
+    timeEditInitialValue = formatSleepTime(displaySecs);
+    els.timeInput.value = timeEditInitialValue;
+    els.timeInput.placeholder = '45:00';
+    els.timeDisplay.classList.add('is-hidden');
+    els.timeInput.classList.remove('is-hidden');
+    els.timeInput.focus();
+    els.timeInput.select();
+    return;
+  }
+  if (deskMode !== 'timer' || timer.running) return;
   editingTime = true;
   const displaySecs = timer.completedCycle
     ? Math.round(timer.durationMs / 1000)
     : getRemainingSeconds(timer);
   timeEditInitialValue = formatTime(displaySecs);
   els.timeInput.value = timeEditInitialValue;
+  els.timeInput.placeholder = '25:00';
   els.timeDisplay.classList.add('is-hidden');
   els.timeInput.classList.remove('is-hidden');
   els.timeInput.focus();
@@ -579,31 +900,156 @@ function commitTimeEditor({ restoreFocus = false } = {}) {
   closeTimeEditor({ restoreFocus });
 
   if (!raw || raw === initial) {
-    renderTimer();
+    renderActiveDial();
+    return;
+  }
+
+  if (appMode === 'sleep') {
+    const parsed = parseSleepTimeInput(raw);
+    if (!parsed) {
+      showToast('Type duration (e.g. 45, 2h, or 8:00:00)');
+      renderActiveDial();
+      return;
+    }
+    sleepTimer = setSleepDurationSeconds(sleepTimer, parsed.seconds);
+    renderActiveDial();
+    const label = formatSleepTime(parsed.seconds);
+    showToast(parsed.clamped ? `Sleep timer clamped to ${label}` : `Sleep timer set to ${label}`);
     return;
   }
 
   const parsed = parseTimeInput(raw);
   if (!parsed) {
     showToast('Type minutes (e.g. 25) or MM:SS (e.g. 15:30)');
-    renderTimer();
+    renderActiveDial();
     return;
   }
 
   timer = setDurationSeconds(timer, parsed.seconds);
-  renderTimer();
+  renderActiveDial();
   const label = formatTime(parsed.seconds);
   showToast(parsed.clamped ? `Timer clamped to ${label}` : `Timer set to ${label}`);
 }
 
+function renderActiveDial() {
+  if (appMode === 'sleep') {
+    renderSleepTimer();
+  } else {
+    renderTimer();
+  }
+}
+
+function renderSleepTimer() {
+  els.breathPatternBtn.classList.add('is-hidden');
+  els.nextCycleBtn.classList.add('is-hidden');
+  els.resetBtn.classList.remove('is-hidden');
+  document.documentElement.setAttribute('data-mode', 'timer');
+  els.dialWrap.style.setProperty('--breath-scale', '1');
+
+  const secs = getSleepDisplaySeconds(sleepTimer);
+  const showInfinity = sleepTimer.continuous && !sleepTimer.running && secs === 0;
+  const formatted = showInfinity ? '∞' : formatSleepTime(secs);
+
+  els.timeDisplay.textContent = formatted;
+  els.timeDisplay.classList.toggle('is-infinity', showInfinity);
+  els.timeDisplay.classList.toggle('is-long-time', !showInfinity && formatted.length >= 7);
+
+  const editable = !sleepTimer.continuous && !sleepTimer.running;
+  els.timeDisplay.classList.toggle('is-editable', editable);
+  els.timeDisplay.setAttribute('aria-disabled', String(!editable));
+  els.timeDisplay.tabIndex = editable ? 0 : -1;
+  els.timeDisplay.setAttribute(
+    'aria-label',
+    sleepTimer.continuous
+      ? `Continuous sleep playback, elapsed ${showInfinity ? '00:00' : formatted}`
+      : editable
+        ? `Edit sleep timer duration, currently ${formatted}`
+        : `Sleep time remaining ${formatted}`
+  );
+  els.timeDisplay.title = editable ? 'Click to type sleep timer (e.g. 90, 3h, or 8:00:00)' : '';
+
+  const progress = getSleepProgressRatio(sleepTimer);
+  setDialArc(progress, sleepTimer.running);
+
+  const isPausedMidway = sleepTimer.continuous
+    ? !sleepTimer.running && sleepTimer.elapsedMs > 0
+    : !sleepTimer.running && !sleepTimer.completedCycle && sleepTimer.remainingMs < sleepTimer.durationMs;
+  const isUntouched = sleepTimer.continuous
+    ? !sleepTimer.running && sleepTimer.elapsedMs === 0
+    : !sleepTimer.running && !sleepTimer.completedCycle && sleepTimer.remainingMs === sleepTimer.durationMs;
+
+  if (sleepTimer.running) {
+    setToggleButton('pause', 'Pause');
+  } else if (sleepTimer.completedCycle) {
+    setToggleButton('restart', 'Restart');
+  } else {
+    setToggleButton('play', isPausedMidway ? 'Resume' : 'Start');
+  }
+
+  els.resetBtn.classList.toggle('is-idle', isUntouched);
+
+  const inSleepFade = isInActiveSessionFade();
+  if (sleepTimer.continuous) {
+    if (sleepTimer.running) {
+      els.statusTag.textContent = 'All night · ∞';
+    } else if (isPausedMidway) {
+      els.statusTag.textContent = 'Paused';
+    } else {
+      els.statusTag.textContent = 'All night';
+    }
+  } else if (sleepTimer.running && sleepTimer.endsAt !== null) {
+    if (inSleepFade) {
+      els.statusTag.textContent = 'Fading out';
+    } else {
+      const endStr = new Date(sleepTimer.endsAt).toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+      els.statusTag.textContent = `Fades ${endStr}`;
+    }
+  } else if (sleepTimer.completedCycle) {
+    els.statusTag.textContent = 'Faded out';
+  } else if (isPausedMidway) {
+    els.statusTag.textContent = 'Paused';
+  } else {
+    els.statusTag.textContent = 'No chime';
+  }
+
+  els.minusMin.textContent = '−5';
+  els.plusMin.textContent = '+5';
+  els.minusMin.setAttribute('aria-label', 'Subtract 5 minutes');
+  els.plusMin.setAttribute('aria-label', 'Add 5 minutes');
+  els.minusMin.disabled = sleepTimer.running || sleepTimer.continuous;
+  els.plusMin.disabled = sleepTimer.running || sleepTimer.continuous;
+
+  els.sleepPresetButtons.forEach((btn) => {
+    const active = btn.dataset.sleepPreset === sleepTimer.presetId;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-selected', String(active));
+  });
+
+  syncNurseryUI();
+  updateTouchLockReadout();
+
+  if (sleepTimer.running) {
+    document.title = sleepTimer.continuous ? `Sleep ${formatted} · Still` : `${formatted} Sleep · Still`;
+  } else if (sleepTimer.completedCycle) {
+    document.title = 'Asleep · Still';
+  } else {
+    document.title = 'Sleep · Still';
+  }
+}
+
 function renderTimer() {
   if (deskMode === 'breathe') {
+    els.timeDisplay.classList.remove('is-long-time', 'is-infinity');
     renderBreathFrame(null);
     return;
   }
 
   els.breathPatternBtn.classList.add('is-hidden');
   els.resetBtn.classList.remove('is-hidden');
+  els.timeDisplay.classList.remove('is-long-time', 'is-infinity');
 
   const secs = getRemainingSeconds(timer);
   const formatted = formatTime(secs);
@@ -653,6 +1099,10 @@ function renderTimer() {
   els.nextCycleBtn.textContent = `Start ${PRESETS[nextId].label.toLowerCase()}`;
   els.nextCycleBtn.classList.toggle('is-hidden', !timer.completedCycle);
 
+  els.minusMin.textContent = '−1';
+  els.plusMin.textContent = '+1';
+  els.minusMin.setAttribute('aria-label', 'Subtract 1 minute');
+  els.plusMin.setAttribute('aria-label', 'Add 1 minute');
   els.minusMin.disabled = timer.running;
   els.plusMin.disabled = timer.running;
 
@@ -732,7 +1182,38 @@ function handleCompletion(completedState) {
   updateMixerChrome();
 }
 
+function handleSleepCompletion() {
+  stopLoop();
+  // Never play a completion chime or log to Focus history in Infant Sleep mode
+  audio.pause({ fadeSeconds: 0.65, keepChime: false });
+  audio.setSessionFade(1, 0.25);
+  releaseWakeLock();
+  showToast('Sleep timer faded out silently');
+  updateMixerChrome();
+  updateMediaSession();
+}
+
 function syncLoop() {
+  if (appMode === 'sleep') {
+    const { state, finished } = syncSleepTimer(sleepTimer, Date.now());
+    sleepTimer = state;
+
+    if (!finished && sleepTimer.running) {
+      const fadeRatio = getSleepFadeRatio(sleepTimer, sleepPrefs.fadeMinutes);
+      if (fadeRatio < 0.999) {
+        audio.setSessionFade(fadeRatio, 0.75);
+      } else if (audio.sessionFadeLevel < 0.99) {
+        audio.setSessionFade(1, 0.55);
+      }
+    }
+
+    if (finished) {
+      handleSleepCompletion();
+    }
+    renderSleepTimer();
+    return;
+  }
+
   const { state, finished } = syncTimer(timer, Date.now());
   timer = state;
 
@@ -757,8 +1238,45 @@ function startLoop() {
 }
 
 function handleToggle() {
+  if (appMode === 'sleep') {
+    if (editingTime) {
+      commitTimeEditor();
+    }
+    const starting = !sleepTimer.running;
+    sleepTimer = toggleSleepRunning(sleepTimer, Date.now());
+    if (sleepTimer.running) {
+      const mix = getCurrentMixPct();
+      const anyAudio = hasActiveAudio(mix, audio.studio, SLEEP_CHANNEL_IDS);
+      audio.setBabySafeMode(Boolean(sleepPrefs.babySafe));
+      if (anyAudio) {
+        const fromSilence = audio.paused || !audio.isRunning();
+        if (sleepPrefs.babySafe && fromSilence) {
+          audio.softStart(3.6);
+        } else {
+          audio.resume({ fadeSeconds: sleepPrefs.babySafe ? 1.2 : 0.35 });
+          audio.ensureContext();
+        }
+        if (audio.muted) toggleMute();
+      } else if (starting) {
+        showToast('Pick a sleep soundscape below');
+      }
+      audio.setSessionFade(1, 0.55);
+      startLoop();
+      if (wakeLockWanted) acquireWakeLock({ silent: true });
+    } else {
+      stopLoop();
+      audio.pause({ fadeSeconds: 0.32 });
+      releaseWakeLock();
+    }
+    renderSleepTimer();
+    updateMixerChrome();
+    updateMediaSession();
+    return;
+  }
+
   if (deskMode === 'breathe') {
     toggleBreathRunning();
+    updateMediaSession();
     return;
   }
   if (editingTime) {
@@ -776,9 +1294,23 @@ function handleToggle() {
   }
   renderTimer();
   updateMixerChrome();
+  updateMediaSession();
 }
 
 function handleReset() {
+  if (appMode === 'sleep') {
+    closeTimeEditor();
+    stopLoop();
+    sleepTimer = resetSleepTimer(sleepTimer);
+    audio.pause({ fadeSeconds: 0.24 });
+    audio.setSessionFade(1, 0.2);
+    releaseWakeLock();
+    renderSleepTimer();
+    updateMixerChrome();
+    updateMediaSession();
+    return;
+  }
+
   if (deskMode === 'breathe') return;
   closeTimeEditor();
   stopLoop();
@@ -787,6 +1319,7 @@ function handleReset() {
   audio.setSessionFade(1, 0.2);
   renderTimer();
   updateMixerChrome();
+  updateMediaSession();
 }
 
 function handlePresetSelect(presetId) {
@@ -807,27 +1340,124 @@ function handlePresetSelect(presetId) {
   timer = selectPreset(timer, presetId, prefs.durations);
   renderTimer();
   updateMixerChrome();
+  updateMediaSession();
 }
 
-/* Soundscape Mixer & Scenes */
+function handleSleepPresetSelect(presetId) {
+  closeTimeEditor();
+  const wasRunning = sleepTimer.running;
+  stopLoop();
+  if (wasRunning) {
+    audio.pause({ fadeSeconds: 0.24 });
+    releaseWakeLock();
+  }
+  audio.setSessionFade(1, 0.4);
+  sleepTimer = selectSleepPreset(sleepTimer, presetId);
+  renderSleepTimer();
+  updateMixerChrome();
+  updateMediaSession();
+}
+
+/* Soundscape Mixer & Scenes (Mode-Aware: Focus vs Infant Sleep) */
 const channelControls = new Map();
 const sceneButtons = new Map();
 
+function getActiveChannels() {
+  return getChannelsForMode(appMode);
+}
+
+function getActiveChannelIds() {
+  return getChannelIdsForMode(appMode);
+}
+
+function getActiveScenes() {
+  return getScenesForMode(appMode);
+}
+
+function getActiveCustomScenes() {
+  return appMode === 'sleep' ? sleepCustomScenes : customScenes;
+}
+
+function setActiveCustomScenes(list) {
+  if (appMode === 'sleep') {
+    sleepCustomScenes = list;
+    writeStorage(STORAGE_KEYS.sleepCustomScenes, sleepCustomScenes);
+  } else {
+    customScenes = list;
+    writeStorage(STORAGE_KEYS.customScenes, customScenes);
+  }
+}
+
+function getActiveMixStore() {
+  return appMode === 'sleep' ? sleepMix : focusMix;
+}
+
+function setActiveMixStore(mix) {
+  if (appMode === 'sleep') {
+    sleepMix = normalizeMix(mix, SLEEP_CHANNEL_IDS);
+  } else {
+    focusMix = normalizeMix(mix, CHANNEL_IDS);
+  }
+}
+
 function getCurrentMixPct() {
-  const mix = createEmptyMix();
-  for (const ch of CHANNELS) {
-    mix[ch.id] = Math.round((audio.levels[ch.id] || 0) * 100);
+  const ids = getActiveChannelIds();
+  const mix = createEmptyMix(ids);
+  for (const id of ids) {
+    mix[id] = Math.round((audio.levels[id] || 0) * 100);
   }
   return mix;
+}
+
+function findMatchingSceneLabel() {
+  const mix = getCurrentMixPct();
+  const channels = getActiveChannels();
+  for (const [, entry] of sceneButtons) {
+    if (channels.every((c) => mix[c.id] === entry.mix[c.id])) {
+      return entry.label;
+    }
+  }
+  return null;
+}
+
+function syncAudioLevelsForActiveMode({ wakeContext = false } = {}) {
+  const inactiveIds = appMode === 'sleep' ? CHANNEL_IDS : SLEEP_CHANNEL_IDS;
+  const activeIds = getActiveChannelIds();
+  const activeMix = getActiveMixStore();
+
+  for (const id of inactiveIds) {
+    if (audio.ctx) {
+      audio.setLevel(id, 0);
+    } else {
+      audio.levels[id] = 0;
+    }
+  }
+
+  for (const id of activeIds) {
+    const level = (activeMix[id] || 0) / 100;
+    if (wakeContext) {
+      audio.setLevel(id, level);
+    } else {
+      audio.levels[id] = level;
+      if (audio.ctx && audio.channels[id]) {
+        audio.setLevel(id, level);
+      }
+    }
+  }
 }
 
 function renderScenes() {
   els.sceneStrip.innerHTML = '';
   sceneButtons.clear();
 
+  const activeChannels = getActiveChannels();
+  const activeIds = getActiveChannelIds();
+  const builtInScenes = getActiveScenes();
+  const modeCustomScenes = getActiveCustomScenes();
+
   const allScenes = [
-    ...SCENES.map((s) => ({ ...s, isCustom: false })),
-    ...customScenes.map((s) => ({ ...s, isCustom: true })),
+    ...builtInScenes.map((s) => ({ ...s, isCustom: false })),
+    ...modeCustomScenes.map((s) => ({ ...s, isCustom: true })),
   ];
 
   allScenes.forEach((scene) => {
@@ -838,15 +1468,27 @@ function renderScenes() {
 
     btn.addEventListener('click', () => {
       const currentMix = getCurrentMixPct();
-      const targetMix = normalizeMix(scene.mix);
-      const alreadyMatches = CHANNELS.every((c) => currentMix[c.id] === targetMix[c.id]);
-      if (audio.paused) audio.resume({ fadeSeconds: 0.22 });
-      if (!isInActiveSessionFade()) audio.setSessionFade(1, 0.45);
-      if (alreadyMatches && audio.isRunning() && !audio.muted) {
-        return;
+      const targetMix = normalizeMix(scene.mix, activeIds);
+      const alreadyMatches = activeChannels.every((c) => currentMix[c.id] === targetMix[c.id]);
+      const paused = isSessionPaused();
+      const fromSilence = audio.paused || !audio.isRunning();
+      if (appMode === 'sleep') {
+        audio.setBabySafeMode(Boolean(sleepPrefs.babySafe));
       }
-      applyMix(scene.mix, { startAudio: true });
-      showToast(scene.label);
+      if (!paused) {
+        if (audio.paused) {
+          audio.resume({
+            fadeSeconds: appMode === 'sleep' && sleepPrefs.babySafe ? 1.4 : 0.22,
+            fromZero: appMode === 'sleep' && sleepPrefs.babySafe && fromSilence,
+          });
+        }
+        if (!isInActiveSessionFade()) audio.setSessionFade(1, 0.45);
+        if (alreadyMatches && audio.isRunning() && !audio.muted) {
+          return;
+        }
+      }
+      applyMix(scene.mix, { startAudio: !paused });
+      showToast(paused ? `${scene.label} · press Resume to play` : scene.label);
     });
 
     if (scene.isCustom) {
@@ -856,8 +1498,7 @@ function renderScenes() {
       del.title = `Remove ${scene.label}`;
       del.addEventListener('click', (event) => {
         event.stopPropagation();
-        customScenes = customScenes.filter((c) => c.id !== scene.id);
-        writeStorage(STORAGE_KEYS.customScenes, customScenes);
+        setActiveCustomScenes(getActiveCustomScenes().filter((c) => c.id !== scene.id));
         renderScenes();
         updateMixerChrome();
       });
@@ -865,10 +1506,14 @@ function renderScenes() {
     }
 
     els.sceneStrip.appendChild(btn);
-    sceneButtons.set(scene.id, { btn, mix: normalizeMix(scene.mix) });
+    sceneButtons.set(scene.id, {
+      btn,
+      label: scene.label,
+      mix: normalizeMix(scene.mix, activeIds),
+    });
   });
 
-  if (customScenes.length < 4) {
+  if (modeCustomScenes.length < 4) {
     const saveBtn = document.createElement('button');
     saveBtn.type = 'button';
     saveBtn.className = 'scene-chip scene-chip-save';
@@ -876,12 +1521,13 @@ function renderScenes() {
     saveBtn.title = 'Save current soundscape mix';
     saveBtn.addEventListener('click', () => {
       const mix = getCurrentMixPct();
-      if (countActiveChannels(mix) === 0) {
+      if (countActiveChannels(mix, activeIds) === 0) {
         showToast('Blend at least one channel first');
         return;
       }
+      const existing = getActiveCustomScenes();
       const usedNums = new Set(
-        customScenes
+        existing
           .map((c) => /^Custom\s+(\d+)$/.exec(c.label))
           .filter(Boolean)
           .map((m) => Number(m[1]))
@@ -893,8 +1539,7 @@ function renderScenes() {
         label: `Custom ${nextNum}`,
         mix,
       };
-      customScenes = [...customScenes, entry].slice(0, 4);
-      writeStorage(STORAGE_KEYS.customScenes, customScenes);
+      setActiveCustomScenes([...existing, entry].slice(0, 4));
       renderScenes();
       updateMixerChrome();
       showToast(`Saved ${entry.label}`);
@@ -904,9 +1549,11 @@ function renderScenes() {
 }
 
 function updateMixerChrome() {
+  const activeChannels = getActiveChannels();
+  const activeIds = getActiveChannelIds();
   const mix = getCurrentMixPct();
-  const count = countActiveChannels(mix);
-  const anyAudio = hasActiveAudio(mix, audio.studio);
+  const count = countActiveChannels(mix, activeIds);
+  const anyAudio = hasActiveAudio(mix, audio.studio, activeIds);
 
   els.activeBadge.textContent = String(count);
   els.activeBadge.classList.toggle('is-hidden', count === 0);
@@ -920,14 +1567,19 @@ function updateMixerChrome() {
   document.documentElement.setAttribute('data-audio-paused', String(audio.paused));
 
   for (const [, entry] of sceneButtons) {
-    const matches = CHANNELS.every((c) => mix[c.id] === entry.mix[c.id]);
+    const matches = activeChannels.every((c) => mix[c.id] === entry.mix[c.id]);
     entry.btn.classList.toggle('is-active', matches);
   }
 }
 
 function saveMix({ preserveHash = false } = {}) {
-  writeStorage(STORAGE_KEYS.mix, getCurrentMixPct());
-  if (!preserveHash && window.location.hash.startsWith('#mix=')) {
+  const current = getCurrentMixPct();
+  setActiveMixStore(current);
+  writeStorage(appMode === 'sleep' ? STORAGE_KEYS.sleepMix : STORAGE_KEYS.mix, current);
+  if (
+    !preserveHash &&
+    (window.location.hash.startsWith('#mix=') || window.location.hash.startsWith('#sleep='))
+  ) {
     window.history.replaceState(null, '', window.location.pathname);
   }
 }
@@ -942,31 +1594,40 @@ function syncChannelUI(id, pct) {
 }
 
 function applyMix(rawMix, { startAudio = true, preserveHash = false } = {}) {
-  const mix = normalizeMix(rawMix);
-  if (startAudio && hasActiveAudio(mix, audio.studio) && audio.paused) {
-    audio.resume({ fadeSeconds: 0.22 });
+  const activeChannels = getActiveChannels();
+  const activeIds = getActiveChannelIds();
+  const mix = normalizeMix(rawMix, activeIds);
+  const canStartAudio = startAudio && !isSessionPaused();
+  const fromSilence = audio.paused || !audio.isRunning();
+  if (canStartAudio && hasActiveAudio(mix, audio.studio, activeIds) && audio.paused) {
+    audio.resume({
+      fadeSeconds: appMode === 'sleep' && sleepPrefs.babySafe ? 1.4 : 0.22,
+      fromZero: appMode === 'sleep' && sleepPrefs.babySafe && fromSilence,
+    });
   }
-  for (const ch of CHANNELS) {
+  for (const ch of activeChannels) {
     const pct = mix[ch.id];
     if (pct > 0) rememberedLevels[ch.id] = pct;
-    if (startAudio) {
+    if (canStartAudio || audio.paused) {
       audio.setLevel(ch.id, pct / 100);
     } else {
       audio.levels[ch.id] = pct / 100;
     }
     syncChannelUI(ch.id, pct);
   }
-  if (startAudio && audio.muted && hasActiveAudio(mix, audio.studio)) {
+  if (canStartAudio && audio.muted && hasActiveAudio(mix, audio.studio, activeIds)) {
     toggleMute();
   }
   saveMix({ preserveHash });
   updateMixerChrome();
+  updateMediaSession();
 }
 
 function unlockAudioIfNeeded() {
+  const activeIds = getActiveChannelIds();
   const mix = getCurrentMixPct();
-  if (hasActiveAudio(mix, audio.studio) && (!audio.isRunning() || audio.paused)) {
-    audio.resume({ fadeSeconds: 0.22 });
+  if (hasActiveAudio(mix, audio.studio, activeIds) && (!audio.isRunning() || audio.paused)) {
+    audio.resume({ fadeSeconds: appMode === 'sleep' && sleepPrefs.babySafe ? 1.4 : 0.22 });
     audio.ensureContext();
     setTimeout(updateMixerChrome, 60);
   }
@@ -979,22 +1640,15 @@ function renderMuteIcon() {
   document.documentElement.setAttribute('data-muted', String(audio.muted));
 }
 
-function initMixer() {
-  const hashMix = decodeMixHash(window.location.hash);
-  const initialMix = normalizeMix(hashMix || readStorage(STORAGE_KEYS.mix, {}));
+function renderChannelGrid() {
+  els.channelsHost.innerHTML = '';
+  channelControls.clear();
 
-  const savedMaster = Number(readStorage(STORAGE_KEYS.masterVolume, 85));
-  const masterPct = Number.isFinite(savedMaster) ? Math.max(0, Math.min(100, Math.round(savedMaster))) : 85;
-  audio.setMasterVolume(masterPct / 100);
-  els.masterVolume.value = String(masterPct);
-  setSliderFill(els.masterVolume, masterPct);
+  const activeChannels = getActiveChannels();
+  const activeMix = getActiveMixStore();
 
-  renderMuteIcon();
-  renderScenes();
-
-  CHANNELS.forEach((ch) => {
-    const pct = initialMix[ch.id];
-    audio.levels[ch.id] = pct / 100;
+  activeChannels.forEach((ch) => {
+    const pct = activeMix[ch.id] || 0;
     rememberedLevels[ch.id] = pct > 0 ? pct : ch.defaultPct;
 
     const card = document.createElement('div');
@@ -1041,30 +1695,44 @@ function initMixer() {
 
     slider.addEventListener('input', () => {
       const next = Number(slider.value);
+      const paused = isSessionPaused();
       if (next > 0) {
         rememberedLevels[ch.id] = next;
-        if (audio.paused) audio.resume({ fadeSeconds: 0.2 });
-        if (audio.muted) toggleMute();
-        if (!isInActiveSessionFade()) audio.setSessionFade(1, 0.35);
+        if (appMode === 'sleep') audio.setBabySafeMode(Boolean(sleepPrefs.babySafe));
+        if (!paused) {
+          if (audio.paused) {
+            audio.resume({ fadeSeconds: appMode === 'sleep' && sleepPrefs.babySafe ? 0.9 : 0.2 });
+          }
+          if (audio.muted) toggleMute();
+          if (!isInActiveSessionFade()) audio.setSessionFade(1, 0.35);
+        }
       }
-      audio.setLevel(ch.id, next / 100, { triggerImmediateChime: true });
+      audio.setLevel(ch.id, next / 100, { triggerImmediateChime: !paused });
       syncChannelUI(ch.id, next);
       saveMix();
       updateMixerChrome();
+      updateMediaSession();
     });
 
     toggle.addEventListener('click', () => {
       const current = Number(slider.value);
       const next = current > 0 ? 0 : rememberedLevels[ch.id] || ch.defaultPct;
+      const paused = isSessionPaused();
       if (next > 0) {
-        if (audio.paused) audio.resume({ fadeSeconds: 0.2 });
-        if (audio.muted) toggleMute();
-        if (!isInActiveSessionFade()) audio.setSessionFade(1, 0.35);
+        if (appMode === 'sleep') audio.setBabySafeMode(Boolean(sleepPrefs.babySafe));
+        if (!paused) {
+          if (audio.paused) {
+            audio.resume({ fadeSeconds: appMode === 'sleep' && sleepPrefs.babySafe ? 0.9 : 0.2 });
+          }
+          if (audio.muted) toggleMute();
+          if (!isInActiveSessionFade()) audio.setSessionFade(1, 0.35);
+        }
       }
-      audio.setLevel(ch.id, next / 100, { triggerImmediateChime: true });
+      audio.setLevel(ch.id, next / 100, { triggerImmediateChime: !paused });
       syncChannelUI(ch.id, next);
       saveMix();
       updateMixerChrome();
+      updateMediaSession();
     });
 
     row.append(toggle, meta);
@@ -1072,12 +1740,125 @@ function initMixer() {
     els.channelsHost.appendChild(card);
     channelControls.set(ch.id, { card, slider, val });
   });
+}
 
-  if (hashMix) {
+function setAppMode(nextMode, { persist = true, silent = false } = {}) {
+  const normalized = nextMode === 'sleep' ? 'sleep' : 'focus';
+  if (normalized === appMode) return;
+
+  closeTimeEditor();
+  stopLoop();
+  stopBreathLoop();
+
+  if (appMode === 'focus') {
+    if (timer.running) timer = toggleRunning(timer, Date.now());
+    if (breathRunning) {
+      breathPausedElapsed = performance.now() - breathStartedAt;
+      breathRunning = false;
+    }
+  } else {
+    if (sleepTimer.running) sleepTimer = toggleSleepRunning(sleepTimer, Date.now());
+    audio.stopCrySoothe();
+    releaseWakeLock();
+    if (touchLocked) setTouchLock(false);
+  }
+
+  audio.pause({ fadeSeconds: 0.16 });
+  audio.setSessionFade(1, 0.2);
+
+  appMode = normalized;
+  document.documentElement.setAttribute('data-app-mode', appMode);
+  els.modeFocusBtn.classList.toggle('is-active', appMode === 'focus');
+  els.modeFocusBtn.setAttribute('aria-selected', String(appMode === 'focus'));
+  els.modeSleepBtn.classList.toggle('is-active', appMode === 'sleep');
+  els.modeSleepBtn.setAttribute('aria-selected', String(appMode === 'sleep'));
+
+  audio.setBabySafeMode(appMode === 'sleep' && Boolean(sleepPrefs.babySafe));
+  els.mixerTitle.textContent = appMode === 'sleep' ? 'Infant Soundscape' : 'Soundscape';
+  els.footNote.textContent =
+    appMode === 'sleep' ? 'Offline · Ad-Free White Noise' : 'Offline · Pure Web Audio';
+
+  if (appMode === 'focus' && deskMode === 'breathe') {
+    document.documentElement.setAttribute('data-mode', 'breathe');
+  } else {
+    document.documentElement.setAttribute('data-mode', 'timer');
+  }
+
+  syncAudioLevelsForActiveMode({ wakeContext: false });
+  renderScenes();
+  renderChannelGrid();
+  renderActiveDial();
+  syncNurseryUI();
+  updateMixerChrome();
+  updateMediaSession();
+
+  if (persist) {
+    writeStorage(STORAGE_KEYS.appMode, appMode);
+  }
+  if (!silent) {
+    showToast(appMode === 'sleep' ? 'Infant Sleep mode' : 'Focus Desk mode');
+  }
+}
+
+function initMixer() {
+  const hashSleepMix = decodeSleepMixHash(window.location.hash);
+  const hashFocusMix = decodeMixHash(window.location.hash);
+
+  const savedFocusRaw = readStorage(STORAGE_KEYS.mix, {});
+  focusMix = normalizeMix(hashFocusMix || savedFocusRaw, CHANNEL_IDS);
+
+  const savedSleepRaw = readStorage(STORAGE_KEYS.sleepMix, null);
+  sleepMix = normalizeMix(
+    hashSleepMix || (savedSleepRaw !== null ? savedSleepRaw : DEFAULT_SLEEP_MIX),
+    SLEEP_CHANNEL_IDS
+  );
+
+  const savedAppMode = readStorage(STORAGE_KEYS.appMode, 'focus');
+  if (hashSleepMix) {
+    appMode = 'sleep';
+  } else if (hashFocusMix) {
+    appMode = 'focus';
+  } else {
+    appMode = savedAppMode === 'sleep' ? 'sleep' : 'focus';
+  }
+
+  document.documentElement.setAttribute('data-app-mode', appMode);
+  els.modeFocusBtn.classList.toggle('is-active', appMode === 'focus');
+  els.modeFocusBtn.setAttribute('aria-selected', String(appMode === 'focus'));
+  els.modeSleepBtn.classList.toggle('is-active', appMode === 'sleep');
+  els.modeSleepBtn.setAttribute('aria-selected', String(appMode === 'sleep'));
+  els.mixerTitle.textContent = appMode === 'sleep' ? 'Infant Soundscape' : 'Soundscape';
+  els.footNote.textContent =
+    appMode === 'sleep' ? 'Offline · Ad-Free White Noise' : 'Offline · Pure Web Audio';
+  audio.setBabySafeMode(appMode === 'sleep' && Boolean(sleepPrefs.babySafe));
+
+  const savedMaster = Number(readStorage(STORAGE_KEYS.masterVolume, 85));
+  const masterPct = Number.isFinite(savedMaster) ? Math.max(0, Math.min(100, Math.round(savedMaster))) : 85;
+  audio.setMasterVolume(masterPct / 100);
+  els.masterVolume.value = String(masterPct);
+  setSliderFill(els.masterVolume, masterPct);
+
+  els.nurseryDimIcon.innerHTML = ACTION_ICONS.moon;
+  els.touchLockIcon.innerHTML = ACTION_ICONS.lock;
+  els.lockBadgeIcon.innerHTML = ACTION_ICONS.lock;
+  els.babySafeIcon.innerHTML = ACTION_ICONS.shield;
+  els.crySootheIcon.innerHTML = ACTION_ICONS.mic;
+
+  renderMuteIcon();
+  syncAudioLevelsForActiveMode({ wakeContext: false });
+  renderScenes();
+  renderChannelGrid();
+  syncNurseryUI();
+
+  if (hashSleepMix) {
+    saveMix({ preserveHash: true });
+    showToast('Loaded shared sleep mix');
+  } else if (hashFocusMix) {
     saveMix({ preserveHash: true });
     showToast('Loaded shared mix');
   }
   updateMixerChrome();
+  updateMediaSession();
 }
 
 function toggleMute() {
@@ -1182,17 +1963,18 @@ function initStudio() {
     btn.dataset.mask = mode.id;
     btn.textContent = mode.label;
     btn.addEventListener('click', async () => {
+      const canStart = !isSessionPaused();
       if (mode.id === 'adaptive') {
-        audio.setStudio({ maskMode: 'adaptive' }, { startAudio: true });
+        audio.setStudio({ maskMode: 'adaptive' }, { startAudio: canStart });
         const result = await audio.enableAdaptiveMask();
         if (!result.ok) {
-          audio.setStudio({ maskMode: 'office' }, { startAudio: true });
+          audio.setStudio({ maskMode: 'office' }, { startAudio: canStart });
           showToast(`${result.reason} — using Office mask`);
         } else {
-          showToast('Adaptive room masking active');
+          showToast(canStart ? 'Adaptive room masking active' : 'Adaptive masking ready · press Resume to play');
         }
       } else {
-        audio.setStudio({ maskMode: mode.id }, { startAudio: mode.id !== 'off' });
+        audio.setStudio({ maskMode: mode.id }, { startAudio: canStart && mode.id !== 'off' });
       }
       saveStudio();
       syncStudioUI();
@@ -1207,7 +1989,7 @@ function initStudio() {
     btn.dataset.binaural = mode.id;
     btn.textContent = mode.label;
     btn.addEventListener('click', () => {
-      audio.setStudio({ binauralMode: mode.id }, { startAudio: mode.id !== 'off' });
+      audio.setStudio({ binauralMode: mode.id }, { startAudio: !isSessionPaused() && mode.id !== 'off' });
       saveStudio();
       syncStudioUI();
     });
@@ -1230,7 +2012,7 @@ function initStudio() {
 
   const bindStudioRange = (el, key, startAudio = false) => {
     el.addEventListener('input', () => {
-      audio.setStudio({ [key]: Number(el.value) }, { startAudio });
+      audio.setStudio({ [key]: Number(el.value) }, { startAudio: startAudio && !isSessionPaused() });
       saveStudio();
       syncStudioUI();
     });
@@ -1397,7 +2179,7 @@ function openNotesDialog() {
 }
 
 async function copyShareMixLink() {
-  const hash = encodeMixHash(getCurrentMixPct());
+  const hash = encodeMixHash(getCurrentMixPct(), appMode);
   if (!hash) {
     showToast('Blend at least one soundscape first');
     return;
@@ -1408,7 +2190,7 @@ async function copyShareMixLink() {
   try {
     if (navigator.clipboard && navigator.clipboard.writeText) {
       await navigator.clipboard.writeText(shareUrl);
-      showToast('Mix link copied');
+      showToast(appMode === 'sleep' ? 'Sleep mix link copied' : 'Mix link copied');
       return;
     }
   } catch {
@@ -1502,6 +2284,92 @@ function isTextEntryElement(el) {
 }
 
 function bindEvents() {
+  els.modeFocusBtn.addEventListener('click', () => setAppMode('focus'));
+  els.modeSleepBtn.addEventListener('click', () => setAppMode('sleep'));
+
+  els.nurseryDimBtn.addEventListener('click', () => {
+    sleepPrefs.nurseryDim = !sleepPrefs.nurseryDim;
+    saveSleepPrefs();
+    syncNurseryUI();
+    showToast(sleepPrefs.nurseryDim ? 'Nursery night dim active' : 'Nursery night dim off');
+  });
+
+  els.touchLockBtn.addEventListener('click', () => {
+    setTouchLock(true);
+  });
+
+  els.unlockHoldBtn.addEventListener('pointerdown', (event) => {
+    event.preventDefault();
+    startUnlockHold();
+  });
+  els.unlockHoldBtn.addEventListener('pointerup', cancelUnlockHold);
+  els.unlockHoldBtn.addEventListener('pointercancel', cancelUnlockHold);
+  els.unlockHoldBtn.addEventListener('pointerleave', cancelUnlockHold);
+  els.unlockHoldBtn.addEventListener('keydown', (event) => {
+    if ((event.code === 'Space' || event.key === 'Enter') && !event.repeat) {
+      event.preventDefault();
+      startUnlockHold();
+    }
+  });
+  els.unlockHoldBtn.addEventListener('keyup', (event) => {
+    if (event.code === 'Space' || event.key === 'Enter') {
+      cancelUnlockHold();
+    }
+  });
+
+  els.babySafeBtn.addEventListener('click', () => {
+    sleepPrefs.babySafe = !sleepPrefs.babySafe;
+    saveSleepPrefs();
+    audio.setBabySafeMode(appMode === 'sleep' && Boolean(sleepPrefs.babySafe));
+    syncNurseryUI();
+    showToast(
+      sleepPrefs.babySafe
+        ? 'Baby-safe guard on · warm 3.8 kHz ceiling'
+        : 'Baby-safe guard off · full audio range'
+    );
+  });
+
+  els.sleepFadeBtn.addEventListener('click', () => {
+    if (sleepTimer.continuous) return;
+    const idx = SLEEP_FADE_OPTIONS.indexOf(sleepPrefs.fadeMinutes);
+    sleepPrefs.fadeMinutes = SLEEP_FADE_OPTIONS[(idx + 1) % SLEEP_FADE_OPTIONS.length];
+    saveSleepPrefs();
+    syncNurseryUI();
+    showToast(
+      sleepPrefs.fadeMinutes > 0
+        ? `Silent sleep fade-out: ${sleepPrefs.fadeMinutes}m`
+        : 'Sleep fade-out off'
+    );
+  });
+
+  els.wakeLockBtn.addEventListener('click', async () => {
+    if (wakeLockSentinel || wakeLockWanted) {
+      wakeLockWanted = false;
+      await releaseWakeLock();
+      showToast('Screen wake lock released');
+    } else {
+      wakeLockWanted = true;
+      const ok = await acquireWakeLock();
+      if (ok) showToast('Keeping screen awake for sleep');
+    }
+  });
+
+  els.crySootheBtn.addEventListener('click', async () => {
+    if (audio.crySootheEnabled) {
+      audio.stopCrySoothe();
+      syncNurseryUI();
+      showToast('Cry soothe off');
+      return;
+    }
+    const result = await audio.enableCrySoothe();
+    syncNurseryUI();
+    if (!result.ok) {
+      showToast(`${result.reason}`);
+    } else {
+      showToast('Cry soothe active · local RMS only, never recorded');
+    }
+  });
+
   els.timeDisplay.addEventListener('click', openTimeEditor);
   els.timeInput.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') {
@@ -1512,7 +2380,7 @@ function bindEvents() {
       event.preventDefault();
       event.stopPropagation();
       closeTimeEditor({ restoreFocus: true });
-      renderTimer();
+      renderActiveDial();
     }
   });
   els.timeInput.addEventListener('blur', () => {
@@ -1540,12 +2408,24 @@ function bindEvents() {
   });
 
   els.minusMin.addEventListener('click', () => {
+    if (appMode === 'sleep') {
+      closeTimeEditor();
+      sleepTimer = adjustSleepMinutes(sleepTimer, -5);
+      renderSleepTimer();
+      return;
+    }
     if (deskMode !== 'timer') return;
     closeTimeEditor();
     timer = adjustMinutes(timer, -1);
     renderTimer();
   });
   els.plusMin.addEventListener('click', () => {
+    if (appMode === 'sleep') {
+      closeTimeEditor();
+      sleepTimer = adjustSleepMinutes(sleepTimer, 5);
+      renderSleepTimer();
+      return;
+    }
     if (deskMode !== 'timer') return;
     closeTimeEditor();
     timer = adjustMinutes(timer, 1);
@@ -1554,6 +2434,9 @@ function bindEvents() {
 
   els.presetButtons.forEach((btn) => {
     btn.addEventListener('click', () => handlePresetSelect(btn.dataset.preset));
+  });
+  els.sleepPresetButtons.forEach((btn) => {
+    btn.addEventListener('click', () => handleSleepPresetSelect(btn.dataset.sleepPreset));
   });
 
   els.intentionInput.value = readStorage(STORAGE_KEYS.intention, '');
@@ -1680,10 +2563,11 @@ function bindEvents() {
   els.muteBtn.addEventListener('click', toggleMute);
   els.shareMixBtn.addEventListener('click', copyShareMixLink);
   els.clearMixBtn.addEventListener('click', () => {
-    if (!hasActiveAudio(getCurrentMixPct(), audio.studio)) return;
-    applyMix(createEmptyMix(), { startAudio: false });
-    for (const ch of CHANNELS) {
-      audio.setLevel(ch.id, 0);
+    const activeIds = getActiveChannelIds();
+    if (!hasActiveAudio(getCurrentMixPct(), audio.studio, activeIds)) return;
+    applyMix(createEmptyMix(activeIds), { startAudio: false });
+    for (const id of activeIds) {
+      audio.setLevel(id, 0);
     }
     if (audio.studio.maskMode !== 'off' || audio.studio.binauralMode !== 'off') {
       audio.setStudio({ maskMode: 'off', binauralMode: 'off' });
@@ -1693,32 +2577,54 @@ function bindEvents() {
     audio.pause({ fadeSeconds: 0.14 });
     window.history.replaceState(null, '', window.location.pathname);
     updateMixerChrome();
+    updateMediaSession();
     showToast('Soundscape cleared');
   });
 
   els.resumeAudioBtn.addEventListener('click', () => {
     if (!isInActiveSessionFade()) audio.setSessionFade(1, 0.4);
-    audio.resume({ fadeSeconds: 0.25 });
+    audio.resume({ fadeSeconds: appMode === 'sleep' && sleepPrefs.babySafe ? 1.4 : 0.25 });
     audio.ensureContext();
     setTimeout(updateMixerChrome, 60);
     showToast('Soundscape resumed');
   });
 
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && timer.running) {
-      syncLoop();
+    if (!document.hidden) {
+      if (appMode === 'sleep') {
+        if (sleepTimer.running) syncLoop();
+        if (wakeLockWanted && !wakeLockSentinel) acquireWakeLock({ silent: true });
+      } else if (timer.running) {
+        syncLoop();
+      }
     }
   });
 
   window.addEventListener('hashchange', () => {
+    const hashSleepMix = decodeSleepMixHash(window.location.hash);
+    if (hashSleepMix) {
+      if (appMode !== 'sleep') setAppMode('sleep', { silent: true });
+      applyMix(hashSleepMix, { startAudio: audio.isRunning() && !audio.paused, preserveHash: true });
+      showToast('Loaded shared sleep mix');
+      return;
+    }
     const hashMix = decodeMixHash(window.location.hash);
     if (hashMix) {
+      if (appMode !== 'focus') setAppMode('focus', { silent: true });
       applyMix(hashMix, { startAudio: audio.isRunning() && !audio.paused, preserveHash: true });
       showToast('Loaded shared mix');
     }
   });
 
   document.addEventListener('keydown', (event) => {
+    if (touchLocked) {
+      // Block accidental keyboard actions while Nursery Touch Lock is engaged
+      if (event.target !== els.unlockHoldBtn) {
+        event.preventDefault();
+      }
+      return;
+    }
+
     if (isTextEntryElement(event.target)) {
       if (event.key === 'Escape') {
         if (els.notesDialog.open) {
@@ -1752,6 +2658,19 @@ function bindEvents() {
       }
       event.preventDefault();
       handleToggle();
+    } else if (event.key === 's' || event.key === 'S') {
+      setAppMode(appMode === 'sleep' ? 'focus' : 'sleep');
+    } else if (event.key === 'd' || event.key === 'D') {
+      if (appMode === 'sleep') {
+        sleepPrefs.nurseryDim = !sleepPrefs.nurseryDim;
+        saveSleepPrefs();
+        syncNurseryUI();
+        showToast(sleepPrefs.nurseryDim ? 'Nursery night dim active' : 'Nursery night dim off');
+      }
+    } else if (event.key === 'l' || event.key === 'L') {
+      if (appMode === 'sleep') {
+        setTouchLock(true);
+      }
     } else if (event.key === 'r' || event.key === 'R') {
       handleReset();
     } else if (event.key === 'm' || event.key === 'M') {
@@ -1759,24 +2678,33 @@ function bindEvents() {
     } else if (event.key === 'e' || event.key === 'E') {
       openStudioDialog();
     } else if (event.key === 'n' || event.key === 'N') {
-      event.preventDefault();
-      openNotesDialog();
+      if (appMode === 'focus') {
+        event.preventDefault();
+        openNotesDialog();
+      }
     } else if (event.key === 'b' || event.key === 'B') {
-      if (deskMode === 'breathe') {
-        handlePresetSelect(timer.presetId);
-      } else {
-        enterBreatheMode();
+      if (appMode === 'focus') {
+        if (deskMode === 'breathe') {
+          handlePresetSelect(timer.presetId);
+        } else {
+          enterBreatheMode();
+        }
       }
     } else if (event.key === 't' || event.key === 'T') {
       cycleTheme();
     } else if (event.key === 'z' || event.key === 'Z') {
       setZenMode(!zenMode);
     } else if (event.key === '1') {
-      handlePresetSelect('focus');
+      if (appMode === 'sleep') handleSleepPresetSelect('continuous');
+      else handlePresetSelect('focus');
     } else if (event.key === '2') {
-      handlePresetSelect('deep');
+      if (appMode === 'sleep') handleSleepPresetSelect('nap');
+      else handlePresetSelect('deep');
     } else if (event.key === '3') {
-      handlePresetSelect('break');
+      if (appMode === 'sleep') handleSleepPresetSelect('bedtime');
+      else handlePresetSelect('break');
+    } else if (event.key === '4') {
+      if (appMode === 'sleep') handleSleepPresetSelect('overnight');
     } else if (event.key === '?') {
       syncPrefsUI();
       els.settingsDialog.showModal();
@@ -1796,6 +2724,7 @@ function registerServiceWorker() {
 }
 
 audio.onStateChange = updateMixerChrome;
+audio.onCrySootheChange = syncNurseryUI;
 
 buildDialTicks();
 initTheme();
@@ -1803,7 +2732,8 @@ initStudio();
 initMixer();
 initNotes();
 renderTally();
-renderTimer();
+renderActiveDial();
 syncPrefsUI();
+initMediaSessionHandlers();
 bindEvents();
 registerServiceWorker();

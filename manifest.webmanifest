@@ -1,7 +1,7 @@
 {
-  "name": "Still — Quiet Focus Desk",
+  "name": "Still — Focus & Infant Sleep Studio",
   "short_name": "Still",
-  "description": "A minimal, offline-first focus timer and audiophile procedural Web Audio soundscape studio.",
+  "description": "A minimal, offline-first focus timer and procedural Web Audio white noise & infant sleep soundscape studio.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
@@ -14,6 +14,34 @@
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"
+    },
+    {
+      "src": "./assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Infant Sleep Studio",
+      "short_name": "Sleep",
+      "description": "Open offline baby white noise & womb soundscapes",
+      "url": "./#sleep=womb:56,heartbeat:38,shush:20",
+      "icons": [{ "src": "./assets/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Quiet Focus Desk",
+      "short_name": "Focus",
+      "description": "Open precision focus timer and ambient mixer",
+      "url": "./",
+      "icons": [{ "src": "./assets/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ]
 }

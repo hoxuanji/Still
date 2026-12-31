@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SoundscapeEngine } from '../src/audio.js';
-import { CHANNEL_IDS } from '../src/mix.js';
+import { CHANNEL_IDS, SLEEP_CHANNEL_IDS } from '../src/mix.js';
 
 function createMockAudioParam(initial = 0) {
   return {
@@ -170,11 +170,7 @@ function installMockAudioContext() {
 }
 
 function cleanupEngine(engine) {
-  if (engine.thunderTimer) clearTimeout(engine.thunderTimer);
-  if (engine.chimeTimer) clearTimeout(engine.chimeTimer);
-  if (engine.driftTimer) clearInterval(engine.driftTimer);
-  if (engine.suspendTimer) clearTimeout(engine.suspendTimer);
-  engine.stopAdaptiveMask();
+  engine.dispose();
 }
 
 test('mixing multiple channels uses one context, decorrelated sources, and does not reset existing channels', () => {
@@ -277,6 +273,75 @@ test('pause respects ringing completion chime when keepChime is true, and stops 
     engine.pause({ fadeSeconds: 0.05, suspendDelayMs: 20 });
     await new Promise((r) => setTimeout(r, 40));
     assert.equal(engine.ctx.state, 'suspended');
+  } finally {
+    cleanupEngine(engine);
+    mock.restore();
+  }
+});
+
+test('all 8 infant sleep channels mix cleanly, Baby-Safe guard filters highs, and softStart blooms from silence', () => {
+  const mock = installMockAudioContext();
+  const engine = new SoundscapeEngine();
+  try {
+    engine.setBabySafeMode(true);
+    engine.softStart(3.6);
+    assert.equal(mock.createdContexts.length, 1);
+    assert.equal(engine.babySafeFilter.frequency.value, 3800);
+    assert.equal(engine.babySafeGain.gain.value, 0.72);
+    // softStart sets playbackGain to 0.001 then ramps smoothly toward 1
+    const playbackOps = engine.playbackGain.gain.ops;
+    assert.ok(playbackOps.some((o) => o.op === 'setValue' && o.val === 0.001));
+    assert.ok(playbackOps.some((o) => o.op === 'setTarget' && o.val === 1));
+
+    for (const id of SLEEP_CHANNEL_IDS) {
+      engine.setLevel(id, 0.5);
+      assert.ok(engine.channels[id], `Missing audio channel node for ${id}`);
+      assert.equal(engine.levels[id], 0.5);
+    }
+
+    // Lullaby lazy timer started when level > 0 and stops when level returns to 0
+    assert.ok(engine.lullabyTimer !== null, 'Expected lullaby scheduler active when lullaby > 0');
+    engine.setLevel('lullaby', 0);
+    assert.equal(engine.lullabyTimer, null, 'Expected lullaby scheduler cleared when lullaby returns to 0');
+
+    // Turning off Baby-Safe opens filter to 20 kHz and restores unity gain
+    engine.setBabySafeMode(false);
+    assert.equal(engine.babySafeFilter.frequency.value, 20000);
+    assert.equal(engine.babySafeGain.gain.value, 1);
+  } finally {
+    cleanupEngine(engine);
+    mock.restore();
+  }
+});
+
+test('tuning channels and studio while paused keeps AudioContext suspended and applies changes on resume', async () => {
+  const mock = installMockAudioContext();
+  const engine = new SoundscapeEngine();
+  try {
+    engine.setLevel('rain', 0.5);
+    engine.pause({ fadeSeconds: 0.05, suspendDelayMs: 20 });
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(engine.paused, true);
+    assert.equal(engine.ctx.state, 'suspended');
+
+    // Tune channels & Audio Lab while paused (startAudio: false)
+    engine.setLevel('rain', 0);
+    engine.setLevel('womb', 0.65);
+    engine.setStudio({ maskMode: 'office', binauralMode: 'alpha' }, { startAudio: false });
+
+    assert.equal(engine.paused, true);
+    assert.equal(engine.ctx.state, 'suspended', 'Tuning while paused must never resume suspended AudioContext');
+    assert.equal(engine.playbackGain.gain.value, 0);
+    assert.equal(engine.levels.rain, 0);
+    assert.equal(engine.levels.womb, 0.65);
+
+    // Resuming wakes context and applies the tuned gains cleanly
+    engine.resume({ fadeSeconds: 0.05 });
+    assert.equal(engine.paused, false);
+    assert.equal(engine.ctx.state, 'running');
+    assert.equal(engine.playbackGain.gain.value, 1);
+    assert.equal(engine.channels.rain.gain.gain.value, 0);
+    assert.ok(engine.channels.womb.gain.gain.value > 0.1, 'Expected tuned womb channel gain applied on resume');
   } finally {
     cleanupEngine(engine);
     mock.restore();

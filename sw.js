@@ -1,4 +1,4 @@
-const CACHE_NAME = 'still-v8';
+const CACHE_NAME = 'still-v10';
 
 const APP_ASSETS = [
   './',
@@ -7,6 +7,9 @@ const APP_ASSETS = [
   './manifest.webmanifest',
   './assets/favicon.svg',
   './assets/icon.svg',
+  './assets/apple-touch-icon.png',
+  './assets/icon-192.png',
+  './assets/icon-512.png',
   './assets/og-card.svg',
   './src/app.js',
   './src/audio.js',
@@ -14,6 +17,7 @@ const APP_ASSETS = [
   './src/history.js',
   './src/icons.js',
   './src/mix.js',
+  './src/sleep.js',
   './src/timer.js',
 ];
 

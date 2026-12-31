@@ -26,18 +26,24 @@ test('every DOM id referenced in src/app.js exists in index.html', async () => {
   }
 });
 
-test('manifest.webmanifest and SVG assets are valid and present', async () => {
+test('manifest.webmanifest and icon assets (SVG & PNG) are valid and present', async () => {
   const rawManifest = await fs.readFile(path.join(ROOT_DIR, 'manifest.webmanifest'), 'utf8');
   const manifest = JSON.parse(rawManifest);
   assert.equal(manifest.short_name, 'Still');
   assert.equal(manifest.display, 'standalone');
-  assert.ok(Array.isArray(manifest.icons) && manifest.icons.length > 0);
+  assert.ok(Array.isArray(manifest.icons) && manifest.icons.length >= 3);
 
   for (const icon of manifest.icons) {
     const iconPath = path.resolve(ROOT_DIR, icon.src.replace(/^\.\//, ''));
-    const svg = await fs.readFile(iconPath, 'utf8');
-    assert.match(svg, /<svg[\s>]/);
-    assert.match(svg, /<\/svg>/);
+    if (icon.type === 'image/png') {
+      const bytes = await fs.readFile(iconPath);
+      assert.ok(bytes.length > 200, `PNG icon ${icon.src} should be non-empty`);
+      assert.deepEqual(Array.from(bytes.subarray(0, 4)), [0x89, 0x50, 0x4e, 0x47], `${icon.src} must be valid PNG`);
+    } else {
+      const svg = await fs.readFile(iconPath, 'utf8');
+      assert.match(svg, /<svg[\s>]/);
+      assert.match(svg, /<\/svg>/);
+    }
   }
 });
 
